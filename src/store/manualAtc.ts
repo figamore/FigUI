@@ -113,6 +113,11 @@ useMachineStore.subscribe((machine, previous) => {
 
   if (phase === 'awaiting-tool' && (machine.status.state === 'Hold' || machine.status.state === 'Door')) {
     pauseSeen = true
+  } else if (phase === 'resuming' && machine.status.state === 'Door' && !isDoorBlocked(machine.status)
+    && previous.status.state === 'Door' && isDoorBlocked(previous.status)) {
+    // Restoration was interrupted. A newly ready door needs another cycle start;
+    // repeated Door:0 reports immediately after Resume must not re-arm the prompt.
+    useManualAtcStore.setState({ phase: 'awaiting-tool' })
   } else if ((phase === 'awaiting-tool' || phase === 'resuming') && pauseSeen
     && machine.status.state !== 'Hold' && machine.status.state !== 'Door') {
     pauseSeen = false

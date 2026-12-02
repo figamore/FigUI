@@ -589,10 +589,17 @@ export const useGCodeSenderStore = create<SenderState>((set, get) => ({
     }
     resumePending = true
     // Wait for Run so post-M0 blocks cannot overtake cycle start. The fallback
-    // covers an already-idle pause where FluidNC does not emit a Run report.
-    resumeTimer = setTimeout(() => {
+    // covers an already-idle pause where FluidNC does not emit a Run report,
+    // including an empty planner after a long door restoration.
+    resumeTimer = setTimeout(function waitForResume() {
+      resumeTimer = null
       if (!resumePending || useGCodeSenderStore.getState().phase !== 'paused') return
-      const machineState = useMachineStore.getState().status.state
+      const status = useMachineStore.getState().status
+      if (status.state === 'Door' && status.doorPhase === 'restoring') {
+        resumeTimer = setTimeout(waitForResume, 500)
+        return
+      }
+      const machineState = status.state
       if (machineState === 'Hold' || machineState === 'Door') {
         resumePending = false
         return
