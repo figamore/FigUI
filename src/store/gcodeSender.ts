@@ -595,12 +595,12 @@ export const useGCodeSenderStore = create<SenderState>((set, get) => ({
       resumeTimer = null
       if (!resumePending || useGCodeSenderStore.getState().phase !== 'paused') return
       const status = useMachineStore.getState().status
-      if (status.state === 'Door' && status.doorPhase === 'restoring') {
+      if (status.state === 'Door') {
         resumeTimer = setTimeout(waitForResume, 500)
         return
       }
       const machineState = status.state
-      if (machineState === 'Hold' || machineState === 'Door') {
+      if (machineState === 'Hold') {
         resumePending = false
         return
       }
