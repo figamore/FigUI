@@ -4,7 +4,7 @@ import lzma from 'lzma'
 import { minify } from 'terser'
 import postcss from 'postcss'
 import { gzipAsync } from '@gfx/zopfli'
-import { encodeSource, decodeSource, decodeUnicodeSource } from './pack-source.mjs'
+import { encodeSource, decodeSource, decodeUnicodeSource, restoreSourceCase } from './pack-source.mjs'
 import { separateStringLiterals, restoreStringLiterals } from './pack-literals.mjs'
 import { unpackLzma } from './unpack-lzma.mjs'
 
@@ -12,7 +12,7 @@ const require = createRequire(import.meta.url)
 const license = readFileSync(require.resolve('lzma/LICENSE'), 'utf8')
 
 /** Pack the inline module, optionally sharing its dictionary with Vite's CSS. */
-export async function packEsp32Html(html, { packStyles = false, unicodeDictionary = false, separateStrings = false } = {}) {
+export async function packEsp32Html(html, { packStyles = false, unicodeDictionary = false, separateStrings = false, foldCase = false } = {}) {
   const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)]
   const modules = scripts.filter(match => /\btype\s*=\s*(["'])module\1/i.test(match[1]))
   if (modules.length !== 1 || /\bsrc\s*=/i.test(modules[0][1])) {
@@ -31,22 +31,24 @@ export async function packEsp32Html(html, { packStyles = false, unicodeDictionar
   const compress = input => new Promise((resolve, reject) => {
     lzma.compress(input, 3, (result, error) => error ? reject(error) : resolve(Buffer.from(result)))
   })
-  const plainInput = unicodeDictionary ? null : Buffer.from(input)
-  const encodedInput = encodeSource(input, { unicode: unicodeDictionary })
+  const unicode = unicodeDictionary || foldCase
+  const plainInput = unicode ? null : Buffer.from(input)
+  const encodedInput = encodeSource(input, { unicode, foldCase })
   const plain = plainInput ? await compress(plainInput) : null
   const encoded = await compress(encodedInput)
   // Leave small inputs alone: the dictionary decoder must earn its own bytes.
   // The Unicode variant is compared against the original variant after gzip.
-  const useDictionary = unicodeDictionary || encoded.length + 512 < plain.length
+  const useDictionary = unicode || encoded.length + 512 < plain.length
   const packed = useDictionary ? encoded : plain
   const size = (useDictionary ? encodedInput : plainInput).length
-  const restoreSource = unicodeDictionary ? decodeUnicodeSource : decodeSource
+  const restoreSource = unicode ? decodeUnicodeSource : decodeSource
 
   // Verify the original JavaScript and CSS before generating the browser loader.
   const uncompressed = await unpackLzma(packed, size)
-  const decoded = useDictionary
+  let decoded = useDictionary
     ? restoreSource(uncompressed)
     : new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(uncompressed)
+  if (foldCase) decoded = restoreSourceCase(decoded)
   if ((separated ? restoreStringLiterals(decoded) : decoded) !== payload) {
     throw new Error('ESP32 packing failed its lossless round-trip check.')
   }
@@ -66,6 +68,7 @@ export async function packEsp32Html(html, { packStyles = false, unicodeDictionar
           let source = ${useDictionary
             ? `(${restoreSource.toString()})(uncompressed)`
             : "new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(uncompressed)"};
+          ${foldCase ? `source = (${restoreSourceCase.toString()})(source);` : ''}
           ${separated ? `source = (${restoreStringLiterals.toString()})(source);` : ''}
           ${styles.length ? `
           let offset = ${source.length};

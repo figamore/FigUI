@@ -166,6 +166,12 @@ const groupedLoaded = await unpack(grouped, [groupedCss])
 assert.equal(groupedLoaded.source, groupedSource, 'recover template parts, escapes, and Unicode verbatim')
 assert.deepEqual(groupedLoaded.errors, [])
 
+const caseSource = 'const getPosition = "Position \x02a\x02\x02 العربية";\n' + groupedSource
+const caseCss = 'body{font-family:SomeFont}.getPosition{--textColor:red}'
+const caseHtml = `<script type="module">${caseSource}</script><style rel="stylesheet">${caseCss}</style>`
+const casePacked = await packEsp32Html(caseHtml, { packStyles: true, separateStrings: true, foldCase: true })
+assert.equal((await unpack(casePacked, [caseCss])).source, caseSource, 'restore case before splitting out strings and CSS')
+
 const reservedMarker = groupedHtml.replace('Vista previa', 'Vista\x01previa')
 assert.equal(
   await packEsp32Html(reservedMarker, { ...unicodeOptions, separateStrings: true }),

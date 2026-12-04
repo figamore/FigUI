@@ -41,8 +41,11 @@ if (!process.argv.includes('--no-pack')) {
   const unicode = { packStyles: true, unicodeDictionary: true }
   const unicodeHtml = await packEsp32Html(html, unicode)
   candidates.push({ name: 'Unicode dictionary', html: unicodeHtml })
-  const groupedHtml = await packEsp32Html(html, { ...unicode, separateStrings: true })
+  const grouped = { ...unicode, separateStrings: true }
+  const groupedHtml = await packEsp32Html(html, grouped)
   if (groupedHtml !== unicodeHtml) candidates.push({ name: 'Unicode dictionary with grouped strings', html: groupedHtml })
+  const foldedHtml = await packEsp32Html(html, { ...grouped, foldCase: true })
+  candidates.push({ name: 'Case-folded dictionary with grouped strings', html: foldedHtml })
 } else console.log('  Packing disabled by --no-pack')
 
 console.log('\n[5/5] Compressing with Zopfli...')

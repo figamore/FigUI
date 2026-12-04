@@ -2,26 +2,38 @@
 // never JavaScript identifiers: the original source is restored before execution.
 const WORD = /[A-Za-z_$][\w$]*/g
 const WORD_OR_CHARACTER = /[A-Za-z_$][\w$]*|[^\x00-\x7f]/gu
+const WORD_PART_OR_CHARACTER = /[a-z]+|[A-Z]+|[^\x00-\x7f]/gu
 const DIRECT_WORDS = 124
 const MAX_WORDS = 1024
 
-export function encodeSource(source, { unicode = false } = {}) {
-  const pattern = unicode ? WORD_OR_CHARACTER : WORD
+export function encodeSource(source, { unicode = false, foldCase = false } = {}) {
+  let pattern = unicode ? WORD_OR_CHARACTER : WORD
+  // Let "position" share a token across "position", "getPosition" and
+  // "setPosition". Double literal markers so arbitrary source round-trips.
+  if (foldCase) {
+    source = source.replace(/\x02|[A-Z](?=[a-z]{2})/g, c => '\x02' + c.toLowerCase())
+    pattern = WORD_PART_OR_CHARACTER
+  }
   // Non-ASCII UTF-8 bytes each need an escape byte in the literal stream.
-  const cost = word => unicode
+  const cost = word => unicode || foldCase
     ? 2 * Buffer.byteLength(word) - word.replace(/[^\x00-\x7f]/g, '').length
     : word.length
   const counts = new Map()
   for (const [word] of source.matchAll(pattern)) {
     if (cost(word) > 2) counts.set(word, (counts.get(word) ?? 0) + 1)
   }
-  const words = [...counts]
+  // Bytes 252..255 each introduce 256 more token slots.
+  const limit = foldCase ? DIRECT_WORDS + 4 * 256 : MAX_WORDS
+  let words = [...counts]
     .filter(([, count]) => count > 1)
     .sort((a, b) => (cost(b[0]) - 2) * b[1] - (cost(a[0]) - 2) * a[1])
-    .slice(0, MAX_WORDS)
+    .slice(0, limit)
     // Give the most frequent selected words the one-byte token slots.
     .sort((a, b) => b[1] - a[1])
     .map(([word]) => word)
+  // Keep common words in the one-byte tier. Sorting within each tier lets
+  // the compressor match prefixes in the stored dictionary.
+  if (foldCase) words = words.slice(0, DIRECT_WORDS).sort().concat(words.slice(DIRECT_WORDS).sort())
   const indices = new Map(words.map((word, index) => [word, index]))
   const original = Buffer.from(source)
   // 0xff makes LZMA-JS return bytes, rather than guessing that this is UTF-8.
@@ -47,6 +59,11 @@ export function encodeSource(source, { unicode = false } = {}) {
   }
   append(source.slice(end))
   return bytes
+}
+
+// Embedded in the loader only for the case-folded candidate.
+export function restoreSourceCase(source) {
+  return source.replace(/\x02([a-z\x02])/g, (_, c) => c.toUpperCase())
 }
 
 // Embedded verbatim in the browser loader. Keep this function self-contained.
