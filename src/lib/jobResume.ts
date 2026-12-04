@@ -28,7 +28,7 @@ export function resumeHeldJob(): boolean {
   const sender = useGCodeSenderStore.getState()
   if (['streaming', 'paused', 'draining'].includes(sender.phase)) {
     if (sender.phase !== 'paused') return false
-    sender.resume()
+    return sender.resume()
   } else {
     const block = useSingleBlockStore.getState()
     if (block.requestedMode !== null || block.advancing || (status.state === 'Hold' && block.pendingBlock && !block.ready)) return false

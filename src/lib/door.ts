@@ -13,6 +13,11 @@ export function isDoorBlocked(status: Pick<MachineStatus, 'state' | 'doorPhase'>
   return status.state === 'Door' && status.doorPhase !== 'ready'
 }
 
+export function becameDoorReady(status: MachineStatus, previous: MachineStatus) {
+  return status.state === 'Door' && status.doorPhase === 'ready'
+    && (previous.state !== 'Door' || previous.doorPhase !== 'ready')
+}
+
 export function doorPhaseText(phase: DoorPhase | undefined) {
   switch (phase) {
     case 'ready': return __uiText("lib.door.ready.1", "Door closed — ready to resume")

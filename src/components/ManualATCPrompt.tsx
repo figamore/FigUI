@@ -7,6 +7,7 @@ export function ManualATCPrompt() {
   const enabled = useMachineStore(s => s.controllerSettings.hasManualATC === true)
   const machineState = useMachineStore(s => s.status.state)
   const doorPhase = useMachineStore(s => s.status.doorPhase)
+  const canContinue = useMachineStore(s => s.connected && !s.controllerResetPending && s.status.holdComplete !== false)
   const phase = useManualAtcStore(s => s.phase)
   const requestedTool = useManualAtcStore(s => s.requestedTool)
   const resumeToolChange = useManualAtcStore(s => s.resumeToolChange)
@@ -15,7 +16,8 @@ export function ManualATCPrompt() {
 
   // A door opened during the change leaves FluidNC in Door; Door:0 resumes like Hold.
   const doorBlocked = isDoorBlocked({ state: machineState, doorPhase })
-  const ready = phase === 'awaiting-tool' && (machineState === 'Hold' || (machineState === 'Door' && !doorBlocked))
+  const ready = phase === 'awaiting-tool' && canContinue
+    && (machineState === 'Hold' || (machineState === 'Door' && !doorBlocked))
   return <div className="fixed inset-0 z-[110] flex items-end sm:items-center justify-center sm:p-4">
     <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" />
     <div className="relative w-full sm:max-w-md rounded-t-2xl sm:rounded-lg border border-border bg-surface p-5 shadow-2xl">

@@ -1,8 +1,8 @@
 import { create } from 'zustand'
 import { useMachineStore } from '../store'
-import { onLine, onSoftReset, sendRaw, sendRealtime } from '../lib/ws'
+import { onLine, onSoftReset, sendRaw, sendRealtimeNow } from '../lib/ws'
 import { useGCodeSenderStore } from './gcodeSender'
-import { isDoorBlocked } from '../lib/door'
+import { becameDoorReady, isDoorBlocked } from '../lib/door'
 
 export type ManualAtcPhase = 'idle' | 'moving' | 'awaiting-tool' | 'resuming'
 
@@ -25,7 +25,7 @@ function machineReady() {
     && machine.controllerSettings.hasManualATC === true
 }
 
-export const useManualAtcStore = create<ManualAtcState>((set) => ({
+export const useManualAtcStore = create<ManualAtcState>((set, get) => ({
   phase: 'idle',
   requestedTool: null,
 
@@ -64,15 +64,13 @@ export const useManualAtcStore = create<ManualAtcState>((set) => ({
   },
 
   resumeToolChange: () => {
-    const machine = useMachineStore.getState()
-    const doorReady = machine.status.state === 'Door' && !isDoorBlocked(machine.status)
-    if (machine.status.state !== 'Hold' && !doorReady) return false
+    const { status, connected, controllerResetPending } = useMachineStore.getState()
+    if (get().phase !== 'awaiting-tool' || !connected || controllerResetPending || status.holdComplete === false
+      || (status.state !== 'Hold' && status.state !== 'Door') || isDoorBlocked(status)) return false
 
-    if (useGCodeSenderStore.getState().phase === 'paused') {
-      useGCodeSenderStore.getState().resume()
-    } else if (!sendRealtime(0x7e)) {
-      return false
-    }
+    const sender = useGCodeSenderStore.getState()
+    if (!(sender.phase === 'paused' ? sender.resume() : sendRealtimeNow(0x7e))) return false
+    pauseSeen = true
     set({ phase: 'resuming' })
     return true
   },
@@ -113,10 +111,9 @@ useMachineStore.subscribe((machine, previous) => {
 
   if (phase === 'awaiting-tool' && (machine.status.state === 'Hold' || machine.status.state === 'Door')) {
     pauseSeen = true
-  } else if (phase === 'resuming' && machine.status.state === 'Door' && !isDoorBlocked(machine.status)
-    && previous.status.state === 'Door' && isDoorBlocked(previous.status)) {
-    // Restoration was interrupted. A newly ready door needs another cycle start;
-    // repeated Door:0 reports immediately after Resume must not re-arm the prompt.
+  } else if (phase === 'resuming' && becameDoorReady(machine.status, previous.status)) {
+    // A new Door:0 needs another cycle start, including when it is the first
+    // door report after a tool-change hold.
     useManualAtcStore.setState({ phase: 'awaiting-tool' })
   } else if ((phase === 'awaiting-tool' || phase === 'resuming') && pauseSeen
     && machine.status.state !== 'Hold' && machine.status.state !== 'Door') {
