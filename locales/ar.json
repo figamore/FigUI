@@ -1507,10 +1507,6 @@
   "lib.door.open.1": "الباب مفتوح — أغلقه للاستئناف",
   "lib.door.parking.1": "جارٍ الركن…",
   "lib.door.restoring.1": "جارٍ الاستئناف…",
-  "components.GCodeViewer.park.1": "ركن",
-  "components.GCodeViewer.park_title.1": "إيقاف مؤقت، إيقاف المغزل ورفع Z إلى ارتفاع الركن",
-  "components.JobControl.park.1": "ركن",
-  "components.JobControl.park_title.1": "إيقاف مؤقت، إيقاف المغزل ورفع Z إلى ارتفاع الركن",
-  "components.JobControl.park.2": "ركن",
-  "components.JobControl.park_title.2": "إيقاف مؤقت، إيقاف المغزل ورفع Z إلى ارتفاع الركن"
+  "lib.door.park.1": "ركن",
+  "lib.door.park_title.1": "شغّل تسلسل باب الأمان المُهيأ في وحدة التحكم"
 }

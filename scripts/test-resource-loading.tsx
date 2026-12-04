@@ -25,6 +25,7 @@ const { useGCodeSenderStore } = await import('../src/store/gcodeSender')
 const { parseGCode } = await import('../src/lib/gcode')
 const { buildJobTimingEstimate, useJobRuntimeEstimate } = await import('../src/lib/jobRuntime')
 const { Header } = await import('../src/components/Header')
+const { JobControl } = await import('../src/components/JobControl')
 const { setBase } = await import('../src/lib/http')
 const { FileManager } = await import('../src/components/FileManager')
 const { PluginLauncher } = await import('../src/components/PluginLauncher')
@@ -116,6 +117,22 @@ async function waitFor(predicate: () => boolean) {
 
 const originalFetch = globalThis.fetch
 try {
+  const jobControl = panel(JobControl, () => false)
+  ready(true)
+  useGCodeStore.getState().startTrackedJob('controller')
+  assert(!nodes(jobControl.render()).some(node => node?.type === 'button' && text(node) === 'Park'),
+    'Job Control must hide Park while an SD job is starting from Idle')
+  useGCodeStore.getState().cancelTrackedJob('controller')
+  useMachineStore.getState().setControllerResetPending(true)
+  assert(!nodes(jobControl.render()).some(node => node?.type === 'button' && text(node) === 'Park'),
+    'Job Control must hide Park during an idle reset cooldown')
+  ready(false)
+  const parkButton = () => find(jobControl.render(), node => node.type === 'button' && text(node) === 'Park')
+  assert.equal(parkButton().props.disabled, true, 'Park must be disabled during reset even if Run is stale')
+  useMachineStore.getState().setControllerResetPending(false)
+  assert.equal(parkButton().props.disabled, false)
+  jobControl.unmount()
+
   // Navigation during motion must hide the old rows and fetch the requested
   // directory after motion. A refresh of that same cached path must also run.
   const paths: string[] = []

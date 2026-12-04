@@ -4,9 +4,9 @@ import { useMachineStore } from '../store'
 import { useGCodeStore } from '../store/gcode'
 import { formatJobProgress, formatRuntime, useJobRuntimeEstimate } from '../lib/jobRuntime'
 import { useControllerJobStarting } from '../lib/jobState'
-import { sendRealtime, sendRealtimeNow } from '../lib/ws'
+import { canRequestPark, requestPark, sendRealtime, sendRealtimeNow } from '../lib/ws'
 import { clearMachineAlarm } from '../lib/alarm'
-import { doorPhaseText } from '../lib/door'
+import { doorPhaseText, parkActionText, parkTooltip } from '../lib/door'
 import { useGCodeSenderStore } from '../store/gcodeSender'
 import { SingleBlockNotice, SingleBlockToggle } from './SingleBlockControl'
 import { useJobResume } from '../lib/jobResume'
@@ -29,6 +29,8 @@ export function JobControl() {
   const senderPhase = useGCodeSenderStore(s => s.phase)
   const pauseSender = useGCodeSenderStore(s => s.pause)
   const parkSender = useGCodeSenderStore(s => s.park)
+  const parkPending = useMachineStore(s => s.parkPendingUntil !== null)
+  const canPark = useMachineStore(canRequestPark)
   const abortSender = useGCodeSenderStore(s => s.abort)
   const senderActive = ['streaming', 'paused', 'draining'].includes(senderPhase)
   const senderPaused = senderPhase === 'paused'
@@ -42,7 +44,6 @@ export function JobControl() {
   const hasSd     = Boolean(sdFilename)
 
   function pause()      { if (senderActive) pauseSender(); else sendRealtime(0x21) }
-  function park()       { if (senderActive) parkSender(); else sendRealtime(0x84) }
   function softReset()  {
     if (!confirm(__uiText("components.JobControl.notice.1", "Abort job and reset?"))) return
     if (senderActive) abortSender()
@@ -51,6 +52,14 @@ export function JobControl() {
   function clearAlarm() { clearMachineAlarm(status.alarmCode) }
 
   if (!hasSd && !senderActive && !isAlarm && !isHold && !isDoor && !controllerJobStarting && !controllerResetPending) return null
+
+  const parkButton = (state === 'Run' || state === 'Hold' || parkPending) && (
+    <button className="btn btn-warn-solid job-action gap-1.5 text-sm justify-center flex-1"
+      onClick={senderActive ? parkSender : requestPark} disabled={!canPark} title={parkTooltip}>
+      <ArrowUpToLine size={13} />
+      {parkActionText(parkPending)}
+    </button>
+  )
 
   return (
     <div className="panel">
@@ -118,11 +127,7 @@ export function JobControl() {
               <Pause size={13} />
               {__uiText("components.JobControl.hold.1", "Hold")}
             </button>
-            <button className="btn btn-warn-solid job-action gap-1.5 text-sm justify-center flex-1" onClick={park} disabled={!connected}
-              title={__uiText("components.JobControl.park_title.1", "Pause, stop the spindle and raise Z to the parking height")}>
-              <ArrowUpToLine size={13} />
-              {__uiText("components.JobControl.park.1", "Park")}
-            </button>
+            {parkButton}
             <button className="btn btn-danger-solid job-action gap-1.5 text-sm justify-center flex-1" onClick={softReset}>
               <Square size={13} />
               {__uiText("components.JobControl.abort.1", "Abort")}
@@ -142,13 +147,7 @@ export function JobControl() {
               </button>
             )}
 
-            {state === 'Hold' && (
-              <button className="btn btn-warn-solid job-action gap-1.5 text-sm justify-center flex-1" onClick={park} disabled={!connected}
-                title={__uiText("components.JobControl.park_title.2", "Pause, stop the spindle and raise Z to the parking height")}>
-                <ArrowUpToLine size={13} />
-                {__uiText("components.JobControl.park.2", "Park")}
-              </button>
-            )}
+            {parkButton}
 
             <button className="btn btn-danger-solid job-action gap-1.5 text-sm justify-center flex-1" onClick={softReset}>
               <Square size={13} />

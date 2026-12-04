@@ -1507,10 +1507,6 @@
   "lib.door.open.1": "Porta aperta — chiudila per riprendere",
   "lib.door.parking.1": "Parcheggio…",
   "lib.door.restoring.1": "Ripresa…",
-  "components.GCodeViewer.park.1": "Parcheggia",
-  "components.GCodeViewer.park_title.1": "Pausa, arresta il mandrino e solleva Z all'altezza di parcheggio",
-  "components.JobControl.park.1": "Parcheggia",
-  "components.JobControl.park_title.1": "Pausa, arresta il mandrino e solleva Z all'altezza di parcheggio",
-  "components.JobControl.park.2": "Parcheggia",
-  "components.JobControl.park_title.2": "Pausa, arresta il mandrino e solleva Z all'altezza di parcheggio"
+  "lib.door.park.1": "Parcheggia",
+  "lib.door.park_title.1": "Esegui la sequenza della porta di sicurezza configurata nel controller"
 }

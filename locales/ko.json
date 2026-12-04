@@ -1507,10 +1507,6 @@
   "lib.door.open.1": "도어 열림 — 닫아야 재개됩니다",
   "lib.door.parking.1": "파킹 중…",
   "lib.door.restoring.1": "재개 중…",
-  "components.GCodeViewer.park.1": "파킹",
-  "components.GCodeViewer.park_title.1": "일시 정지, 스핀들 정지 후 Z를 파킹 높이로 올림",
-  "components.JobControl.park.1": "파킹",
-  "components.JobControl.park_title.1": "일시 정지, 스핀들 정지 후 Z를 파킹 높이로 올림",
-  "components.JobControl.park.2": "파킹",
-  "components.JobControl.park_title.2": "일시 정지, 스핀들 정지 후 Z를 파킹 높이로 올림"
+  "lib.door.park.1": "파킹",
+  "lib.door.park_title.1": "컨트롤러에 설정된 안전 도어 시퀀스를 실행합니다"
 }

@@ -4,6 +4,7 @@ import { useMachineStore } from '../store'
 import { isSocketOpen, onLine, onSessionTaken, onSoftReset, sendRealtimeNow } from '../lib/ws'
 import { sendBlockMode } from '../lib/http'
 import { useGCodeSenderStore } from './gcodeSender'
+import { isDoorBlocked } from '../lib/door'
 import { parseStepReport, supportsSingleBlock, type PendingBlock } from '../lib/singleBlock'
 
 interface SingleBlockState {
@@ -86,7 +87,7 @@ export const useSingleBlockStore = create<SingleBlockState>((set, get) => ({
     const { status, connected, controllerResetPending } = useMachineStore.getState()
     const state = get()
     if (!connected || controllerResetPending || state.requestedMode !== null || state.advancing) return
-    if (status.state !== 'Hold' && status.state !== 'Door') return
+    if ((status.state !== 'Hold' && status.state !== 'Door') || isDoorBlocked(status)) return
     if (status.state === 'Hold' && status.holdComplete === false) return
     if (status.state === 'Hold' && state.pendingBlock && !state.ready) return
     if (!sendRealtimeNow(0x7e)) return

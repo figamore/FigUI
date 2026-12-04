@@ -156,6 +156,7 @@ Object.assign(globalThis, {
 const ws = await import('../src/lib/ws')
 const { useMachineStore } = await import('../src/store')
 const { useGCodeSenderStore } = await import('../src/store/gcodeSender')
+const { useManualAtcStore } = await import('../src/store/manualAtc')
 const { useGCodeStore } = await import('../src/store/gcode')
 const { controllerRunCommand, controllerPathsMatch } = await import('../src/lib/controllerFiles')
 const { useSingleBlockStore } = await import('../src/store/singleBlock')
@@ -438,7 +439,7 @@ await waitFor(() => useGCodeSenderStore.getState().phase === 'completed', 'legac
 // A controller error ends the stream as that error; Abort ends it as an abort.
 socket.supportsReportInterval = true
 const sender = () => useGCodeSenderStore.getState()
-const wasSent = (command: string) => socket.sent
+const wasSent = (command: string, since = 0) => socket.sent.slice(since)
   .some(item => typeof item === 'string' && item.split('\n').some(line => line.trim() === command))
 const realtimeCount = (byte: number) => socket.sent
   .filter(item => item instanceof Uint8Array && item.length === 1 && item[0] === byte).length
@@ -484,23 +485,137 @@ setMachineState('Idle')
 await waitFor(() => sender().phase === 'aborted', 'abort did not end the stream')
 assert.equal(socket.reportInterval, 750, 'abort cleanup must restore the exact controller report interval')
 
-// Park sends the soft safety door while streaming and from a paused Hold.
+// Manual ATC must re-arm after restoration is interrupted, not on stale Door:0 reports.
+const atc = () => useManualAtcStore.getState()
+await waitFor(() => !useMachineStore.getState().controllerResetPending, 'controller did not become ready after abort')
+useMachineStore.getState().updateControllerSettings({ hasManualATC: true })
+for (const interrupted of [false, true]) {
+  socket.receive('[MSG:INFO: Install tool #2 and resume to continue]\n')
+  socket.machineState = 'Door:0'
+  socket.reportStatus()
+  assert.equal(atc().phase, 'awaiting-tool')
+  const beforeInitialResume = realtimeCount(0x7e)
+  assert.equal(atc().resumeToolChange(), true)
+  await waitFor(() => realtimeCount(0x7e) === beforeInitialResume + 1, 'tool-change cycle start was not sent')
+  assert.equal(atc().resumeToolChange(), false, 'the same tool-change resume must only be sent once')
+  assert.equal(atc().phase, 'resuming')
+  socket.reportStatus()
+  useMachineStore.getState().updateStatus({ feedRate: 0 })
+  assert.equal(atc().phase, 'resuming', 'stale Door:0 must not re-arm the prompt')
+  socket.machineState = 'Door:3'
+  socket.reportStatus()
+  assert.equal(atc().phase, 'resuming')
+  assert.equal(atc().resumeToolChange(), false, 'restoration must block continuation')
+  if (interrupted) {
+    for (const report of ['Door:2', 'Door:1']) {
+      socket.machineState = report
+      socket.reportStatus()
+      assert.equal(atc().resumeToolChange(), false, `${report} must block continuation`)
+    }
+    socket.machineState = 'Door:0'
+    socket.reportStatus()
+    assert.equal(atc().phase, 'awaiting-tool', 'closing the door after a re-pause must re-arm the prompt')
+    assert.equal(atc().requestedTool, 2)
+    const before = realtimeCount(0x7e)
+    assert.equal(atc().resumeToolChange(), true)
+    await waitFor(() => realtimeCount(0x7e) === before + 1, 're-armed tool-change cycle start was not sent')
+    assert.equal(atc().phase, 'resuming')
+    socket.machineState = 'Door:3'
+    socket.reportStatus()
+  }
+  setMachineState('Run')
+  assert.equal(atc().phase, 'idle', 'Run must complete the tool-change prompt')
+  assert.equal(atc().requestedTool, null)
+  setMachineState('Idle')
+}
+
+// The door may have opened and closed between reports while starting from Hold.
+socket.receive('[MSG:INFO: Install tool #3 and resume to continue]\n')
+socket.machineState = 'Hold:0'
+socket.reportStatus()
+assert.equal(atc().resumeToolChange(), true)
+socket.machineState = 'Door:0'
+socket.reportStatus()
+assert.equal(atc().phase, 'awaiting-tool', 'the first door report may already be Door:0')
+assert.equal(atc().requestedTool, 3)
+assert.equal(atc().resumeToolChange(), true)
+setMachineState('Run')
+assert.equal(atc().phase, 'idle')
+setMachineState('Idle')
+useMachineStore.getState().updateControllerSettings({ hasManualATC: false })
+
+// A Park request requires a running or held controller, even during startup or reset.
+assert.equal(ws.requestPark(), false, 'Idle must refuse Park')
+useMachineStore.getState().setControllerResetPending(true)
+socket.machineState = 'Run'
+socket.reportStatus()
+assert.equal(ws.requestPark(), false, 'Park must be refused during reset cooldown')
+useMachineStore.getState().setControllerResetPending(false)
+setMachineState('Idle')
+
+// A failed write leaves the stream running. A pending Park stops feeding new
+// blocks until the controller reports its new state or the request expires.
 sender().dismiss()
-assert.equal(sender().start('G1 X170 F100\nG1 X171 F100', 'park.gcode'), true)
-await waitFor(() => wasSent('G1 X170 F100'), 'park test block was not sent')
+const parkMoves = Array.from({ length: 9 }, (_, i) => `G1 X${170 + i} F100`)
+assert.equal(sender().start(parkMoves.join('\n'), 'park.gcode'), true)
+await waitFor(() => wasSent(parkMoves[7]), 'park test window was not sent')
 setMachineState('Run')
 const parksBefore = realtimeCount(0x84)
+const socketSend = socket.send
+socket.send = function (data) {
+  if (data instanceof Uint8Array && data[0] === 0x84) throw new Error('Park write failed')
+  socketSend.call(this, data)
+}
+try {
+  sender().park()
+  assert.equal(sender().phase, 'streaming', 'a failed Park write must leave the stream running')
+  assert.equal(useMachineStore.getState().parkPendingUntil, null)
+} finally {
+  socket.send = socketSend
+}
 sender().park()
-assert.equal(realtimeCount(0x84), parksBefore + 1, 'Park must send 0x84 while streaming')
-assert.equal(sender().phase, 'paused')
-socket.machineState = 'Hold:0'
-useMachineStore.getState().updateStatus({ state: 'Hold', holdComplete: true })
+assert.equal(realtimeCount(0x84), parksBefore + 1)
 sender().park()
-assert.equal(realtimeCount(0x84), parksBefore + 2, 'Park must also work from Hold')
-socket.machineState = 'Door:2'
-useMachineStore.getState().updateStatus({ state: 'Door', doorPhase: 'parking', holdComplete: undefined })
-sender().park()
-assert.equal(realtimeCount(0x84), parksBefore + 2, 'Park is not resent while already parking')
+assert.equal(realtimeCount(0x84), parksBefore + 1, 'a pending Park must block repeated Park')
+socket.receive('ok\n')
+assert.equal(wasSent(parkMoves[8]), false, 'a pending Park must stop feeding new blocks')
+const parkDeadline = useMachineStore.getState().parkPendingUntil!
+const realNow = Date.now
+Date.now = () => parkDeadline + 1
+try {
+  socket.reportStatus()
+} finally {
+  Date.now = realNow
+}
+assert.equal(useMachineStore.getState().parkPendingUntil, null)
+assert.equal(wasSent(parkMoves[8]), true, 'streaming must recover after a fresh Run report past the deadline')
+
+for (const parkFromHold of [false, true]) {
+  if (parkFromHold) {
+    socket.machineState = 'Hold:0'
+    socket.reportStatus()
+  }
+  const beforePark = realtimeCount(0x84)
+  const beforeResume = realtimeCount(0x7e)
+  assert.equal(ws.sendRealtime(0x7e), true, 'queue an earlier cycle start to check Park ordering')
+  sender().park()
+  assert.equal(realtimeCount(0x84), beforePark + 1)
+  assert.equal(sender().resume(), false, 'Resume must wait for the Park status')
+  assert.equal(ws.sendRealtime(0x7e), false, 'queued cycle start must also respect pending Park')
+  assert.equal(ws.sendRealtimeNow(0x7e), false, 'immediate cycle start must also respect pending Park')
+  socket.machineState = 'Door:2'
+  socket.reportStatus()
+  assert.equal(sender().phase, 'paused')
+  sender().park()
+  assert.equal(realtimeCount(0x84), beforePark + 1, 'Park must be unavailable during Door:2')
+  socket.machineState = 'Door:0'
+  socket.reportStatus()
+  await delay(20)
+  assert.equal(realtimeCount(0x7e), beforeResume, 'an older cycle start must not undo Park')
+  assert.equal(sender().resume(), true, 'Door:0 must allow Resume after Park')
+  assert.equal(realtimeCount(0x7e), beforeResume + 1)
+  setMachineState('Run')
+}
 sender().abort()
 setMachineState('Idle')
 await waitFor(() => sender().phase === 'aborted', 'park test abort did not end the stream')
@@ -521,15 +636,63 @@ for (const [report, doorPhase] of [['Door:2', 'parking'], ['Door:1', 'open']] as
 socket.machineState = 'Door:0'
 useMachineStore.getState().updateStatus({ state: 'Door', doorPhase: 'ready' })
 const beforeDoorResume = realtimeCount(0x7e)
-sender().resume()
+assert.equal(sender().resume(), true)
 assert.equal(realtimeCount(0x7e), beforeDoorResume + 1, 'Door:0 must send cycle start')
+assert.equal(sender().resume(), false, 'a second resume while Door:0 is stale must be ignored')
+assert.equal(realtimeCount(0x7e), beforeDoorResume + 1)
 socket.machineState = 'Door:3'
 useMachineStore.getState().updateStatus({ state: 'Door', doorPhase: 'restoring' })
 sender().resume()
 assert.equal(realtimeCount(0x7e), beforeDoorResume + 1, 'Door:3 is already restoring')
+socket.machineState = 'Door:0'
+socket.reportStatus()
+assert.equal(sender().resume(), true, 'a fresh Door:0 after interrupted restoration must allow another resume')
+assert.equal(realtimeCount(0x7e), beforeDoorResume + 2)
 sender().abort()
 setMachineState('Idle')
 await waitFor(() => sender().phase === 'aborted', 'door test abort did not end the stream')
+
+// FluidNC may acknowledge M0 on either side of the status that confirms resume.
+for (const [x, resumedState, acknowledgeFirst] of [
+  [162, 'Idle', true],
+  [163, 'Idle', false],
+  [164, 'Run', false],
+] as const) {
+  const move = `G1 X${x} F100`
+  const sentBefore = socket.sent.length
+  sender().dismiss()
+  assert.equal(sender().start(`M0\n${move}\nM30`, 'door-pause.gcode'), true)
+  await waitFor(() => wasSent('M0', sentBefore), 'door pause block was not sent')
+  socket.machineState = 'Hold:0'
+  socket.reportStatus()
+  assert.equal(sender().phase, 'paused')
+  socket.machineState = 'Door:0'
+  socket.reportStatus()
+  assert.equal(sender().resume(), true)
+  if (acknowledgeFirst) {
+    socket.receive('ok\n')
+    await delay(650)
+    assert.equal(sender().resume(), false, 'stale Door:0 must keep the attempt pending')
+    assert.equal(wasSent(move), false, 'blocks must not overtake a stale Door:0 report')
+  }
+  socket.machineState = 'Door:3'
+  socket.reportStatus()
+  if (acknowledgeFirst) await delay(650)
+  assert.equal(sender().phase, 'paused', 'Door:3 restoration must keep the sender paused')
+  assert.equal(wasSent(move), false, 'blocks must not overtake Door:3 restoration')
+  socket.machineState = resumedState
+  socket.reportStatus()
+  if (!acknowledgeFirst) {
+    assert.equal(wasSent(move), false, 'blocks must wait for the M0 acknowledgment')
+    socket.receive('ok\n')
+  }
+  await waitFor(() => wasSent(move), 'restoration stranded the resumed stream')
+  assert.equal(sender().phase, 'streaming')
+  socket.receive('ok\n')
+  socket.receive('ok\n')
+  setMachineState('Idle')
+  await waitFor(() => sender().phase === 'completed', 'resumed stream did not complete')
+}
 
 socket.singleBlock = true
 socket.machineState = 'Hold:0'

@@ -703,9 +703,14 @@ function flushStatusReport() {
 function applyStatusReport(report: Partial<MachineStatus>) {
   pendingStatusReport = pendingStatusReport ? { ...pendingStatusReport, ...report } : report
   const sinceLastApply = Date.now() - lastStatusAppliedAt
-  const current = useMachineStore.getState().status
+  const { status: current, parkPendingUntil } = useMachineStore.getState()
+  // Apply the controller state before releasing the lock. A delayed or
+  // ignored request can be retried after a fresh report beyond the deadline.
+  const parkSettled = parkPendingUntil !== null
+    && (report.state === 'Door' || report.state === 'Alarm' || Date.now() >= parkPendingUntil)
   if (
-    responseTrafficSuspensions > 0
+    parkSettled
+    || responseTrafficSuspensions > 0
     || report.state !== current.state
     || report.holdComplete !== current.holdComplete
     || report.doorPhase !== current.doorPhase
@@ -713,6 +718,7 @@ function applyStatusReport(report: Partial<MachineStatus>) {
     || sinceLastApply >= STATUS_APPLY_INTERVAL_MS
   ) {
     flushStatusReport()
+    if (parkSettled) useMachineStore.setState({ parkPendingUntil: null })
   } else if (!statusApplyTimer) {
     statusApplyTimer = setTimeout(flushStatusReport, STATUS_APPLY_INTERVAL_MS - sinceLastApply)
   }
@@ -1066,7 +1072,7 @@ export async function sendStartupQueries(canContinue: () => boolean = () => true
 export function sendRealtime(byte: number) {
   // Unlike other realtime inputs, Ctrl-X changes local safety state. Do not
   // queue it or show a reset cooldown unless it can actually be sent.
-  if (byte === 0x18 && socket?.readyState !== WebSocket.OPEN) return false
+  if ((byte === 0x18 && socket?.readyState !== WebSocket.OPEN) || isCycleStartBlocked(byte)) return false
   const queued = queueCommand({
     command: byte.toString(),
     isRealtime: true,
@@ -1078,7 +1084,7 @@ export function sendRealtime(byte: number) {
 
 /** Best-effort immediate realtime byte, for stream ordering and page lifecycle safety. */
 export function sendRealtimeNow(byte: number) {
-  if (socket?.readyState !== WebSocket.OPEN) return false
+  if (socket?.readyState !== WebSocket.OPEN || isCycleStartBlocked(byte)) return false
   try {
     socket.send(Uint8Array.of(byte))
     if (byte === 0x18) {
@@ -1089,6 +1095,26 @@ export function sendRealtimeNow(byte: number) {
   } catch {
     return false
   }
+}
+
+function isCycleStartBlocked(byte: number) {
+  return byte === 0x7e && useMachineStore.getState().parkPendingUntil !== null
+}
+
+export function canRequestPark(machine: ReturnType<typeof useMachineStore.getState>) {
+  return machine.connected && !machine.controllerResetPending && machine.parkPendingUntil === null
+    && (machine.status.state === 'Run' || machine.status.state === 'Hold')
+}
+
+export function requestPark() {
+  if (!canRequestPark(useMachineStore.getState()) || !sendRealtimeNow(0x84)) return false
+  // A cycle start queued before Park would otherwise be written after it.
+  for (let i = commandQueue.length - 1; i >= 0; i--) {
+    const command = commandQueue[i]
+    if (command.isRealtime && Number(command.command) === 0x7e) commandQueue.splice(i, 1)
+  }
+  useMachineStore.setState({ parkPendingUntil: Date.now() + 3 * STATUS_POLL_INTERVAL_MS })
+  return true
 }
 
 export function sendPriorityCancel(): Promise<boolean> {

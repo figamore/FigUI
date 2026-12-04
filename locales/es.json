@@ -1507,10 +1507,6 @@
   "lib.door.open.1": "Puerta abierta — ciérrela para reanudar",
   "lib.door.parking.1": "Aparcando…",
   "lib.door.restoring.1": "Reanudando…",
-  "components.GCodeViewer.park.1": "Aparcar",
-  "components.GCodeViewer.park_title.1": "Pausar, detener el husillo y subir Z a la altura de aparcamiento",
-  "components.JobControl.park.1": "Aparcar",
-  "components.JobControl.park_title.1": "Pausar, detener el husillo y subir Z a la altura de aparcamiento",
-  "components.JobControl.park.2": "Aparcar",
-  "components.JobControl.park_title.2": "Pausar, detener el husillo y subir Z a la altura de aparcamiento"
+  "lib.door.park.1": "Aparcar",
+  "lib.door.park_title.1": "Ejecutar la secuencia de la puerta de seguridad configurada en el controlador"
 }

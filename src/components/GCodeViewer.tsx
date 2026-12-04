@@ -4,8 +4,8 @@ import { Eye, Circle, Axis3D, Maximize2, Crosshair, Play, Pause, Square, CloudDr
 import { MOVE_FEED, MOVE_RAPID, NO_TOOL, type GCodeModel, type Segment, type SegmentTable } from '../lib/gcode'
 import { useMachineStore } from '../store'
 import { useGCodeStore } from '../store/gcode'
-import { onLine, sendRaw, sendRealtime, sendRealtimeNow, STATUS_POLL_INTERVAL_MS } from '../lib/ws'
-import { doorPhaseText, isDoorBlocked } from '../lib/door'
+import { canRequestPark, onLine, requestPark, sendRaw, sendRealtime, sendRealtimeNow, STATUS_POLL_INTERVAL_MS } from '../lib/ws'
+import { doorPhaseText, isDoorBlocked, parkActionText, parkTooltip } from '../lib/door'
 import { sendControlLine } from '../lib/macros'
 import type { ControllerSettings, MachineStatus, Units } from '../types'
 import { displayToMm, feedUnitLabel, linearUnitLabel, mmToDisplay } from '../lib/units'
@@ -2519,6 +2519,8 @@ export function GCodeViewer({ className, isTablet, showOverrides, fitToViewSigna
   const startSender = useGCodeSenderStore(s => s.start)
   const pauseSender = useGCodeSenderStore(s => s.pause)
   const parkSender = useGCodeSenderStore(s => s.park)
+  const parkPending = useMachineStore(s => s.parkPendingUntil !== null)
+  const canPark = useMachineStore(canRequestPark)
   const resumeSender = useGCodeSenderStore(s => s.resume)
   const abortSender = useGCodeSenderStore(s => s.abort)
   const dismissSender = useGCodeSenderStore(s => s.dismiss)
@@ -4655,21 +4657,22 @@ export function GCodeViewer({ className, isTablet, showOverrides, fitToViewSigna
               {__uiText("components.GCodeViewer.pause.2", "Pause")}
             </button>
           )}
-          {((isJobRunning && !controllerJobStarting) || status.state === 'Hold') && (
+          {(status.state === 'Run' || status.state === 'Hold' || parkPending) && (
             <button
               className={`btn btn-warn-solid job-cycle-action gap-1.5 job-action ${isTablet ? 'text-base' : 'text-sm'} justify-center flex-1`}
-              onClick={() => senderActive ? parkSender() : sendRealtime(0x84)}
-              title={__uiText("components.GCodeViewer.park_title.1", "Pause, stop the spindle and raise Z to the parking height")}
+              onClick={senderActive ? parkSender : requestPark}
+              disabled={!canPark}
+              title={parkTooltip}
             >
               <ArrowUpToLine size={isTablet ? 18 : 13} />
-              {__uiText("components.GCodeViewer.park.1", "Park")}
+              {parkActionText(parkPending)}
             </button>
           )}
           {isJobHeld && (
             <button
               className={`btn ${isStepHold ? 'btn-step' : 'btn-ok-solid'} job-cycle-action gap-1.5 job-action ${isTablet ? 'text-base' : 'text-sm'} justify-center flex-1`}
               onClick={() => senderPhase === 'paused' ? resumeSender() : resumeController()}
-              disabled={doorBlocked || (!senderActive && controllerResumeDisabled)}
+              disabled={parkPending || doorBlocked || (!senderActive && controllerResumeDisabled)}
               title={doorBlocked
                 ? doorPhaseText(status.doorPhase)
                 : isStepHold ? __uiText("components.GCodeViewer.run_one_line_spindle_and_coolant_st.1", "Run one line. Spindle and coolant stay on.") : undefined}

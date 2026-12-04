@@ -1507,10 +1507,6 @@
   "lib.door.open.1": "Kapı açık — devam etmek için kapatın",
   "lib.door.parking.1": "Park ediliyor…",
   "lib.door.restoring.1": "Devam ediliyor…",
-  "components.GCodeViewer.park.1": "Park et",
-  "components.GCodeViewer.park_title.1": "Duraklat, iş milini durdur ve Z'yi park yüksekliğine kaldır",
-  "components.JobControl.park.1": "Park et",
-  "components.JobControl.park_title.1": "Duraklat, iş milini durdur ve Z'yi park yüksekliğine kaldır",
-  "components.JobControl.park.2": "Park et",
-  "components.JobControl.park_title.2": "Duraklat, iş milini durdur ve Z'yi park yüksekliğine kaldır"
+  "lib.door.park.1": "Park et",
+  "lib.door.park_title.1": "Denetleyicide yapılandırılan güvenlik kapısı işlemini çalıştır"
 }

@@ -1507,10 +1507,6 @@
   "lib.door.open.1": "Двері відчинено — зачиніть, щоб продовжити",
   "lib.door.parking.1": "Паркування…",
   "lib.door.restoring.1": "Відновлення…",
-  "components.GCodeViewer.park.1": "Паркування",
-  "components.GCodeViewer.park_title.1": "Пауза, зупинка шпинделя та підйом Z на висоту паркування",
-  "components.JobControl.park.1": "Паркування",
-  "components.JobControl.park_title.1": "Пауза, зупинка шпинделя та підйом Z на висоту паркування",
-  "components.JobControl.park.2": "Паркування",
-  "components.JobControl.park_title.2": "Пауза, зупинка шпинделя та підйом Z на висоту паркування"
+  "lib.door.park.1": "Паркування",
+  "lib.door.park_title.1": "Виконати налаштовану в контролері послідовність дій для захисних дверцят"
 }

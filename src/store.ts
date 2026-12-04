@@ -238,6 +238,7 @@ interface Store {
   statusReceived: boolean
   restarting: boolean
   controllerResetPending: boolean
+  parkPendingUntil: number | null
   startupPending: boolean
   status: MachineStatus
   /** Counts updates that carried a controller state, so a stale state kept across a reconnect can be told apart from a fresh one. */
@@ -298,6 +299,7 @@ export const useMachineStore = create<Store>((set) => ({
   statusReceived: false,
   restarting: false,
   controllerResetPending: false,
+  parkPendingUntil: null,
   startupPending: false,
   status: DEFAULT_STATUS,
   statusReportCount: 0,
@@ -326,12 +328,16 @@ export const useMachineStore = create<Store>((set) => ({
   setConnected: (connected) => set(state => ({
     connected,
     statusReceived: false,
+    parkPendingUntil: null,
     // A new socket has not yet confirmed the controller's current state.
     ...(connected ? { status: { ...state.status, state: 'Unknown' as const } } : {}),
   })),
   setStatusReceived: (statusReceived) => set({ statusReceived }),
   setRestarting: (restarting) => set({ restarting }),
-  setControllerResetPending: (controllerResetPending) => set({ controllerResetPending }),
+  setControllerResetPending: (controllerResetPending) => set({
+    controllerResetPending,
+    ...(controllerResetPending ? { parkPendingUntil: null } : {}),
+  }),
   setStartupPending: (startupPending) => set({ startupPending }),
 
   updateStatus: (s) =>

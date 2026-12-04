@@ -2,7 +2,7 @@ import { uiText as __uiText, formatUi, uiPlural as __uiPlural } from '../lib/i18
 import { create } from 'zustand'
 import { useMachineStore } from '../store'
 import { useGCodeStore } from './gcode'
-import { isDoorBlocked } from '../lib/door'
+import { becameDoorReady, isDoorBlocked } from '../lib/door'
 import {
   getLastDisconnectReason,
   isResponseTrafficQuiescent,
@@ -12,6 +12,7 @@ import {
   onLine,
   onSessionTaken,
   onSoftReset,
+  requestPark,
   resumeResponseTraffic,
   sendExclusiveResponseCommand,
   sendRealtimeNow,
@@ -53,9 +54,8 @@ interface SenderState {
     pluginStartCheck?: () => boolean
   }) => boolean
   pause: () => void
-  /** Soft safety door (0x84): hold, spindle off, park Z per FluidNC parking config. */
   park: () => void
-  resume: () => void
+  resume: () => boolean
   abort: () => void
   dismiss: () => void
 }
@@ -89,7 +89,7 @@ let resumeTimer: ReturnType<typeof setTimeout> | null = null
 let progressTimer: ReturnType<typeof setTimeout> | null = null
 let pumpTimer: ReturnType<typeof setTimeout> | null = null
 let acknowledgmentTimer: ReturnType<typeof setTimeout> | null = null
-let resumePending = false
+let resumeAttempt: 'requested' | 'confirmed' | null = null
 let responseChannelReady = false
 let pendingIdleSince = 0
 let acknowledgedBlocks = 0
@@ -192,16 +192,21 @@ export function buildStreamBlocks(text: string): {
   return { blocks: streamBlocks, totalSourceLines: Math.max(1, lines.length), ignoredAfterEnd }
 }
 
+function clearResumeAttempt() {
+  if (resumeTimer) clearTimeout(resumeTimer)
+  resumeTimer = null
+  resumeAttempt = null
+}
+
 function clearTimers() {
   if (completionTimer) clearTimeout(completionTimer)
   if (settleTimer) clearTimeout(settleTimer)
-  if (resumeTimer) clearTimeout(resumeTimer)
+  clearResumeAttempt()
   if (progressTimer) clearTimeout(progressTimer)
   if (pumpTimer) clearTimeout(pumpTimer)
   if (acknowledgmentTimer) clearTimeout(acknowledgmentTimer)
   completionTimer = null
   settleTimer = null
-  resumeTimer = null
   progressTimer = null
   pumpTimer = null
   acknowledgmentTimer = null
@@ -308,7 +313,6 @@ function finish(phase: 'completed' | 'aborted' | 'error', error: string | null =
   clearTimers()
   pendingBlocks = []
   inFlightBytes = 0
-  resumePending = false
   responseChannelReady = false
   pendingIdleSince = 0
 
@@ -452,10 +456,25 @@ function waitForExclusiveResponseChannel(startedAt: number) {
   }, 25)
 }
 
+function confirmResume() {
+  clearResumeAttempt()
+  if (pendingBlocks[0]?.block.barrier === 'pause') {
+    // FluidNC can leave the pause before acknowledging M0. Keep the barrier
+    // in place until its acknowledgement arrives.
+    resumeAttempt = 'confirmed'
+    return
+  }
+  if (nextBlock >= blocks.length && pendingBlocks.length === 0) enterDraining(endWasSynchronized)
+  else {
+    useGCodeSenderStore.setState({ phase: 'streaming' })
+    pump()
+  }
+}
+
 function pump() {
   const state = useGCodeSenderStore.getState()
   if (state.phase !== 'streaming') return
-  if (!responseChannelReady) return
+  if (!responseChannelReady || useMachineStore.getState().parkPendingUntil !== null) return
   if (!isSocketOpen()) {
     finish('error', disconnectedMessage())
     return
@@ -531,7 +550,6 @@ export const useGCodeSenderStore = create<SenderState>((set, get) => ({
     pendingBlocks = []
     nextBlock = 0
     inFlightBytes = 0
-    resumePending = false
     responseChannelReady = false
     pendingIdleSince = 0
     acknowledgedBlocks = 0
@@ -578,46 +596,34 @@ export const useGCodeSenderStore = create<SenderState>((set, get) => ({
     // so entering Paused here would strand the preparation handshake.
     if (get().phase === 'streaming' && !responseChannelReady) return
     sendRealtimeNow(0x21)
-    resumePending = false
     set({ phase: 'paused' })
   },
 
   park: () => {
-    // FluidNC also parks from Hold, so a paused stream can still be parked.
-    if (get().phase === 'paused') {
-      if (useMachineStore.getState().status.state === 'Hold') sendRealtimeNow(0x84)
-      return
-    }
-    if (get().phase !== 'streaming' && get().phase !== 'draining') return
-    if (get().phase === 'streaming' && !responseChannelReady) return
-    sendRealtimeNow(0x84)
-    resumePending = false
-    set({ phase: 'paused' })
+    if (!responseChannelReady || !isActiveStreamPhase(get().phase) || resumeAttempt) return
+    requestPark()
   },
 
   resume: () => {
-    if (get().phase !== 'paused') return
-    if (isDoorBlocked(useMachineStore.getState().status)) return
+    if (get().phase !== 'paused' || resumeAttempt) return false
+    const { status, parkPendingUntil } = useMachineStore.getState()
+    if (parkPendingUntil !== null || status.holdComplete === false || isDoorBlocked(status)) return false
     if (!sendRealtimeNow(0x7e)) {
       finish('error', disconnectedMessage('resuming the stream'))
-      return
+      return false
     }
-    resumePending = true
-    // Wait for Run so post-M0 blocks cannot overtake cycle start. The fallback
-    // covers an already-idle pause where FluidNC does not emit a Run report.
-    resumeTimer = setTimeout(() => {
-      if (!resumePending || useGCodeSenderStore.getState().phase !== 'paused') return
-      const machineState = useMachineStore.getState().status.state
-      if (machineState === 'Hold' || machineState === 'Door') {
-        resumePending = false
-        return
-      }
-      resumePending = false
-      const phase = nextBlock >= blocks.length && pendingBlocks.length === 0 ? 'draining' : 'streaming'
-      set({ phase })
-      if (phase === 'streaming') pump()
-      else { drainStartedAt = Date.now(); scheduleDrainCheck() }
-    }, 500)
+    resumeAttempt = 'requested'
+    // Door restoration completes via a status transition. The timeout covers
+    // ordinary holds where an empty planner may settle at Idle without Run.
+    if (status.state !== 'Door') {
+      resumeTimer = setTimeout(() => {
+        resumeTimer = null
+        const state = useMachineStore.getState().status.state
+        if (state === 'Idle') confirmResume()
+        else if (state !== 'Door') clearResumeAttempt()
+      }, 500)
+    }
+    return true
   },
 
   abort: () => {
@@ -642,8 +648,8 @@ onLine(line => {
     recordAcknowledgment(acknowledged, acknowledged.barrier !== null || nextBlock >= blocks.length)
 
     if (acknowledged.barrier === 'pause') {
-      resumePending = false
-      useGCodeSenderStore.setState({ phase: 'paused' })
+      if (resumeAttempt === 'confirmed') confirmResume()
+      else useGCodeSenderStore.setState({ phase: 'paused' })
       return
     }
     if (acknowledged.barrier === 'end') {
@@ -686,28 +692,26 @@ useMachineStore.subscribe((state, previous) => {
     finish('error', disconnectedMessage())
     return
   }
-  if (state.status.state === 'Alarm') {
-    finish('error', formatUi(__uiText("store.gcodeSender.controller_alarm.1", "Controller alarm{code}."), { code: state.status.alarmCode ? ` ${state.status.alarmCode}` : '' }))
+  const { status } = state
+  if (status.state === 'Alarm') {
+    finish('error', formatUi(__uiText("store.gcodeSender.controller_alarm.1", "Controller alarm{code}."), { code: status.alarmCode ? ` ${status.alarmCode}` : '' }))
     return
   }
-  if (state.status.state !== 'Idle') sawBusyState = true
-  if (
-    responseChannelReady
-    && (state.status.state === 'Hold' || state.status.state === 'Door')
-    && sender.phase !== 'paused'
-    && !resumePending
-  ) {
+  if (status.state !== 'Idle') sawBusyState = true
+  if (responseChannelReady && (status.state === 'Hold' || status.state === 'Door') && sender.phase !== 'paused') {
     useGCodeSenderStore.setState({ phase: 'paused' })
-  } else if (state.status.state === 'Run') {
-    resumePending = false
-    if (resumeTimer) clearTimeout(resumeTimer)
-    resumeTimer = null
-    if (sender.phase === 'paused') {
-      const phase = nextBlock >= blocks.length && pendingBlocks.length === 0 ? 'draining' : 'streaming'
-      useGCodeSenderStore.setState({ phase })
-      if (phase === 'streaming') pump()
-      else { drainStartedAt = Date.now(); scheduleDrainCheck() }
+  } else if (sender.phase === 'paused') {
+    if ((status.state === 'Run' && previous.status.state !== 'Run')
+      || (resumeAttempt === 'requested' && previous.status.state === 'Door' && status.state === 'Idle')) {
+      confirmResume()
+    } else if ((resumeAttempt === 'confirmed' && status.state !== 'Run' && status.state !== 'Idle')
+      || (status.state === 'Hold' && previous.status.state !== 'Hold')
+      || (status.state === 'Door' && (status.doorPhase === 'open' || status.doorPhase === 'parking'
+        || becameDoorReady(status, previous.status)))) {
+      clearResumeAttempt()
     }
+  } else if (!state.controllerResetPending && previous.parkPendingUntil !== null && state.parkPendingUntil === null) {
+    pump()
   }
 })
 

@@ -1507,10 +1507,6 @@
   "lib.door.open.1": "Door open — close it to resume",
   "lib.door.parking.1": "Parking…",
   "lib.door.restoring.1": "Resuming…",
-  "components.GCodeViewer.park.1": "Park",
-  "components.GCodeViewer.park_title.1": "Pause, stop the spindle and raise Z to the parking height",
-  "components.JobControl.park.1": "Park",
-  "components.JobControl.park_title.1": "Pause, stop the spindle and raise Z to the parking height",
-  "components.JobControl.park.2": "Park",
-  "components.JobControl.park_title.2": "Pause, stop the spindle and raise Z to the parking height"
+  "lib.door.park.1": "Park",
+  "lib.door.park_title.1": "Run the controller’s configured safety-door sequence"
 }
