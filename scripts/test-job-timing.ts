@@ -162,6 +162,29 @@ const status = (patch: Partial<MachineStatus> = {}): MachineStatus => ({
   near(sd.remainingSeconds!, 80, '10 % in 10 s leaves 80 s for the other 80 %', 0.01)
 }
 
+{
+  let machine = status({ sdFilename: '/sd/reopened.nc', sdPercent: 72.45 })
+  let model: GCodeModel | null = null
+  const args = (): HookArgs => [machine, model, settings, model ? '/sd/reopened.nc' : null, model ? 'reopened.nc' : null]
+  const header = view(args)
+  assert.equal(header().progressPercent, 72.45)
+  advance(10_000)
+  model = parseGCode('G21 G90\nG1 X1000 F600')
+  machine = status({ sdFilename: '/sd/reopened.nc', sdPercent: 74.45 })
+  const restored = header()
+  assert.equal(restored.source, 'sd')
+  assert.equal(restored.progressPercent, 74.45)
+  near(restored.remainingSeconds!, 127.75, 'restoring the preview preserves the SD rate sample', 0.01)
+
+  const viewer = view(args)
+  assert.equal(viewer().progressPercent, 74.45, 'other views continue to use the controller’s progress')
+  machine = status({ state: 'Idle', sdFilename: undefined, sdPercent: undefined })
+  assert.equal(header().source, 'none')
+  viewer()
+  machine = status({ sdFilename: '/sd/reopened.nc' })
+  assert.equal(header().source, 'estimated', 'starting the same file with a preview uses its timing estimate')
+}
+
 function near(actual: number, expected: number, message: string, tolerance = 1e-6) {
   assert.ok(Math.abs(actual - expected) < tolerance, `${message}: ${actual} != ${expected}`)
 }

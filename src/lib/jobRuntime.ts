@@ -608,7 +608,8 @@ interface JobClock {
   nominalCompletedSec: number
   lastSampleMs: number | null
   lastSampleScale: number
-  /** SD jobs without a matching preview: the point the byte-rate estimate is measured from. */
+  usesFileProgress: boolean
+  /** Baseline for the SD byte-rate estimate. */
   sdRefRunMs: number
   sdRefPercent: number | null
   sdRefFeed: number
@@ -647,11 +648,12 @@ export function useJobRuntimeEstimate(
   const localJobActive = localJob?.active === true
   const isJobActive = controllerJobActive || localJobActive
   const matchesJob = !!model && (localJobActive || (controllerJobActive && fileMatchesJob(status, loadedPath, fileName)))
-  const jobKey = matchesJob
-    ? localJobActive
-      ? `local|${localJob.key}`
-      : status.sdFilename ? `${status.sdFilename}|${loadedPath ?? ''}|${fileName ?? ''}` : null
-    : controllerJobActive && !localJobActive && status.sdFilename ? `sd|${status.sdFilename}` : null
+  const controllerJobKey = controllerJobActive && status.sdFilename ? `sd|${status.sdFilename}` : null
+  const jobKey = localJobActive ? (matchesJob ? `local|${localJob.key}` : null) : controllerJobKey
+  const clock = jobKey ? jobClocks.get(jobKey) : undefined
+  // A cached preview can arrive after the page joins a running SD job. Keep
+  // its reported progress and byte-rate sample for the rest of that run.
+  const canEstimateFromPreview = matchesJob && !clock?.usesFileProgress
   const sdPercentKnown = status.sdPercent != null
 
   const observedJobKeyRef = useRef<string | null>(null)
@@ -659,16 +661,16 @@ export function useJobRuntimeEstimate(
   const [clockNowMs, setClockNowMs] = useState(() => Date.now())
 
   const timingEstimate = useMemo(
-    () => (matchesJob && model ? buildJobTimingEstimate(model, controllerSettings) : null),
-    [matchesJob, model, controllerSettings],
+    () => (canEstimateFromPreview && model ? buildJobTimingEstimate(model, controllerSettings) : null),
+    [canEstimateFromPreview, model, controllerSettings],
   )
 
   const overriddenTimingEstimate = useMemo(
-    () => (matchesJob && model ? buildJobTimingEstimate(model, controllerSettings, {
+    () => (canEstimateFromPreview && model ? buildJobTimingEstimate(model, controllerSettings, {
       feedPercent: status.feedOverride,
       rapidPercent: status.rapidOverride,
     }) : null),
-    [matchesJob, model, controllerSettings, status.feedOverride, status.rapidOverride],
+    [canEstimateFromPreview, model, controllerSettings, status.feedOverride, status.rapidOverride],
   )
 
   const scaleAtNominalTime = (nominalElapsedSeconds: number) => {
@@ -696,6 +698,7 @@ export function useJobRuntimeEstimate(
         nominalCompletedSec: 0,
         lastSampleMs: status.state === 'Run' ? now : null,
         lastSampleScale: scaleAtNominalTime(0),
+        usesFileProgress: !localJobActive && !timingEstimate,
         sdRefRunMs: 0,
         sdRefPercent: status.sdPercent ?? null,
         sdRefFeed: status.feedOverride,
@@ -729,7 +732,7 @@ export function useJobRuntimeEstimate(
       clock.sdRefPercent = status.sdPercent
       clock.sdRefFeed = status.feedOverride
     }
-  }, [jobKey, status.state, timingEstimate, overriddenTimingEstimate, status.feedOverride, status.rapidOverride, sdPercentKnown])
+  }, [jobKey, localJobActive, status.state, timingEstimate, overriddenTimingEstimate, status.feedOverride, status.rapidOverride, sdPercentKnown])
 
   useEffect(() => {
     if (!jobKey || status.state !== 'Run') return
@@ -760,7 +763,6 @@ export function useJobRuntimeEstimate(
     // over the run time watched so far. Raster files stream at a near-steady
     // byte rate; mixed files do not, so this is only shown as approximate.
     const percent = status.sdPercent ?? 0
-    const clock = jobKey ? jobClocks.get(jobKey) : undefined
     let remainingSeconds: number | null = null
     if (clock?.sdRefPercent != null) {
       const gained = percent - clock.sdRefPercent
@@ -776,7 +778,6 @@ export function useJobRuntimeEstimate(
     }
   }
 
-  const clock = jobKey ? jobClocks.get(jobKey) : undefined
   const elapsedRunMs = (clock?.accumulatedRunMs ?? 0) + (
     clock?.activeRunStartedAt != null ? Math.max(0, clockNowMs - clock.activeRunStartedAt) : 0
   )

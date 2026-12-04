@@ -346,6 +346,23 @@ try {
     useGCodeSenderStore.setState({ phase: 'idle' })
     useMachineStore.setState({ status: { ...useMachineStore.getState().status, state: 'Idle' } })
     header.render()
+
+    // A reopened page sees FluidNC's status first, then loads the SD preview
+    // from its cache. The desktop header must keep showing the controller's progress.
+    useGCodeStore.setState({ model: null, loadedPath: null, fileName: null })
+    useMachineStore.getState().updateStatus({ state: 'Run', sdFilename: '/sd/reopened.nc', sdPercent: 72.45 })
+    const expectProgress = (percent: string) => {
+      const tree = header.render()
+      assert.equal(text(find(tree, node => node.props.title === 'File progress reported by FluidNC')), percent)
+      find(tree, node => node.props.style?.width === percent)
+    }
+    expectProgress('72.45%')
+    useGCodeStore.setState({ model, loadedPath: '/sd/reopened.nc', fileName: 'reopened.nc', restoredFromCache: true })
+    expectProgress('72.45%')
+    useMachineStore.getState().updateStatus({ sdPercent: 73.12 })
+    expectProgress('73.12%')
+    ready(true)
+    header.render()
     header.unmount()
   } finally {
     Date.now = originalNow
