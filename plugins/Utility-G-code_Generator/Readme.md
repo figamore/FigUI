@@ -1,32 +1,138 @@
-J'ai crée ce script qui est un "couteau suisse" pour faciliter l'utilisation de ma CNC.
-Biensûr il existe des outils CAO et calcul de parcours d'outil qui font tout celà mais c'est assez lourd d'utilisation, chaque modification implique de revenir  la source et de reproduire le Gcode.
-Cet outil intégré en plugin permet dans FigUI sur FluidNC permet tout en restant dans l'interface de créer et modifier instantanéement le gcode.
-Par exemple un surfaçage : on positionne la broche, en quelque clics on peut lancer le surfaçage et le corriger immédiatement (sans aucun transfer de fichiers.
-J'ai souvent besoin de faire des perçages  (comme tout le monde ;o) on peut alors lancer une matrice X/Y, prévisualiser, et lancer..
-Un perçage par détourage, c'est très simple ici.
-Un trou oblong, idem on défini X Y la largeur  , taille de fraise...
-Un rayonage sur le plan X/Y peut être assez lourd via la CAO, ici on defini le coin, le sens, le rayon...
-en Fin programmer un filetage est extrèment lourd, tu choisi Vis ou ecrou, le pas la profondeur de passe, le nombre de fillets, c'est immédiat..
-NB un filletage est aussi une bonne façon de réaliser un trou borgne, car le mouvement sera hélicoïdal avec un tour plat à fond de fillet..
-Le dernier mode (Créer schéma 7) permet de créer une répétition linéaire ou circulaire de l'une des 6 définitions.
+# Utility G-code Generator
 
-Pour lancer le plugin, depuis l'interface FigUI (plugin), la fenêtre s'ouvre directement sur les derniers paramètres utilisés ou les valeurs pas défaut.
-les modifications des champs s'exécutent instantanément (le g-code ainsi que le visuel), [Ouvrir dans le viewer] pour basculer sur FigUI, le retour vers le plugin reprendra les dernières valeurs.
+**Couteau suisse G-code pour [FigUI](https://github.com/figamore/FigUI) / [FluidNC](https://github.com/bdring/FluidNC).**
 
+Crée et corrige un parcours d’outil **sans quitter l’interface**, sans repasser par la CAO, sans transfert de fichier.
 
-I created this script that is a "swiss knife" to make my CNC easier to use.
-Of course there are CAD and toolpath calculation tools that do all this but it is quite cumbersome to use, each modification involves returning to the source and reproducing the Gcode.
-This tool integrated into a plugin allows in FigUI on FluidNC to instantly create and modify the gcode while remaining in the interface.
-For example surfacing: we position the spindle, in a few clicks we can start the surfacing and correct it immediately (without any file transfer)
-I often need to do drilling (like everyone else;o) we can then run an X/Y matrix, preview, and run.
-Contour drilling is very simple here.
-An oblong hole, ditto we define XY the width, cutter size...
-corner radiusing in the X/Y plane can be quite heavy via CAD, here we define the corner, the direction, the radius...
-finally, programming a thread is extremely heavy, you choose Screw or nut, the pitch, the depth of cut, the number of threads, it's immediate.
-NB threading is also a good way to make a blind hole, because the movement will be helical with a flat turn at the bottom of the thread.
+Version actuelle : **1.4.7**
 
-To launch the plugin, from the FigUI interface (plugin), the window opens directly on the last parameters used or the default values.
-field modifications are executed instantly (the g-code as well as the visual), [Open in viewer] to switch to FigUI, returning to the plugin will return to the last values.
-The last mode (Create Pattern 7) enable to create a rectangular or circular pattern from one of the 6 previous definitions.
+---
 
-https://github.com/Franky464/Utility-G-code_Generator_FigUI_Plugin  
+## Français
+
+J’ai créé ce script comme un « couteau suisse » pour faciliter l’utilisation de ma CNC.
+
+Bien sûr, il existe des outils de CAO et de calcul de parcours qui font tout cela, mais c’est assez lourd : chaque modification impose de revenir à la source et de régénérer le G-code. Ce plugin reste dans FigUI, sur FluidNC. On ajuste quelques champs, le G-code et l’aperçu se mettent à jour tout de suite.
+
+### À quoi ça sert
+
+- **Surfaçage** — on positionne la broche, quelques clics, on lance, et on corrige immédiatement s’il le faut. Aucun transfert de fichier.
+- **Perçages** — comme tout le monde ;-) une matrice X/Y, on prévisualise, on lance.
+- **Perçage par détourage** — très simple ici.
+- **Trou oblong** — on définit X, Y, la largeur, la taille de fraise. Si un champ est en conflit (outil trop gros, X/Y trop courts), il passe en rouge.
+- **Rayon sur 90°** — un rayonage dans le plan XY est souvent lourd en CAO. Ici on choisit le coin, le sens, le rayon.
+- **Filetage** — programmer un filetage est extrêmement lourd ailleurs. Ici : vis ou écrou, pas, profondeur de passe, nombre de filets. C’est immédiat.  
+  Un filetage est aussi une bonne façon de faire un **trou borgne** : le mouvement est hélicoïdal, avec un tour plat en fond de filet.
+- **Créer schéma (mode 7)** — répétition rectangulaire ou circulaire de l’une des 6 définitions. Avance et broche sont reprises de la configuration source.
+
+### Utilisation
+
+Depuis FigUI → Plugins, la fenêtre s’ouvre directement sur les **derniers paramètres** (ou les valeurs par défaut).
+
+Toute modification d’un champ met à jour **instantanément** le G-code et l’aperçu 2D (XY + XZ).
+
+**Ouvrir dans FigUI** affiche d’abord un bref résumé (mode, fichier, outil, vitesses, profondeurs…) avec **Annuler / Confirmer**, pour filtrer les oublis. Le fichier `.nc` est ensuite chargé dans le viewer. Le job se lance depuis FigUI — le plugin ne démarre pas la machine.
+
+Revenir au plugin reprend les dernières valeurs.
+
+---
+
+## English
+
+I created this script as a “Swiss Army knife” to make my CNC easier to use.
+
+CAD and toolpath tools can do all of this, but they are heavy: every change means going back to the source and regenerating the G-code. This plugin stays inside FigUI on FluidNC. Change a few fields, and the G-code plus the preview update immediately.
+
+### What it is for
+
+- **Surfacing** — position the spindle, a few clicks, run, and correct it immediately. No file transfer.
+- **Drilling** — like everyone else ;-) run an X/Y matrix, preview, then run.
+- **Contour drilling** — very simple here.
+- **Oblong hole** — set X, Y, width and cutter size. Conflicting fields (tool too large, X/Y too short) turn red.
+- **90° corner radius** — radiusing in the XY plane is often heavy in CAD. Here you set the corner, the direction and the radius.
+- **Threading** — programming a thread is extremely heavy elsewhere. Here: screw or nut, pitch, depth per pass, number of threads. Immediate.  
+  Threading is also a good way to make a **blind hole**: the motion is helical, with a flat turn at the bottom of the thread.
+- **Create pattern (mode 7)** — rectangular or circular repeat of one of the 6 definitions. Feed and spindle are taken from the source configuration.
+
+### How to use
+
+From FigUI → Plugins, the window opens on the **last parameters used** (or the defaults).
+
+Any field change updates the **G-code and the 2D preview** (XY + XZ) instantly.
+
+**Open in FigUI** first shows a short summary (mode, file, tool, speeds, depths…) with **Cancel / Confirm**, so you can catch mistakes. The `.nc` file is then loaded in the viewer. The job is started from FigUI — the plugin does not start the machine.
+
+Coming back to the plugin restores the last values.
+
+---
+
+## Les 7 modes / The 7 modes
+
+| Mode | Usage |
+|---|---|
+| **1 – Surfaçage / Surfacing** | Zone rectangulaire, passes en Z, opposition / avalant / alterné, contour de finition. |
+| **2 – Perçage par détourage / Contour drilling** | Trou ou contour circulaire (traversant, borgne, ou diamètre extérieur). |
+| **3 – Matrice / Pattern drilling** | Grille X/Y (RAST) ou cercle polaire. |
+| **4 – Rayon sur 90° / 90° corner** | Congé d’un coin du plan XY : coin, sens, rayon. |
+| **5 – Trou oblong / Slot** | X, Y, largeur, Ø fraise. Champs en conflit en rouge. |
+| **6 – Filetage / Threading** | Vis ou écrou, pas, profondeur de passe, nombre de filets. Aussi utile pour un trou borgne hélicoïdal. |
+| **7 – Créer schéma / Create pattern** | Répétition rectangulaire ou circulaire d’une config 1–6. Vitesses reprises de la source. |
+
+---
+
+## Aperçu / Preview
+
+- Vues **XY** et **XZ**, même échelle.
+- Rapides en pointillés, usinage en trait plein, plongées, profil pièce, point zéro.
+- Clic ou flèches dans le G-code : le curseur outil suit la ligne.
+- Infobulles sur les champs, aide intégrée (`?`), français / anglais.
+
+---
+
+## Installation
+
+**Store FigUI** (recommandé / recommended)  
+Plugins → store → **Utility G-code Generator**.
+
+**Manuelle / Manual** — copier le dossier sur la SD :
+
+```text
+/sd/plugins/Utility-G-code_Generator/
+├── plugin.json
+├── index.html
+├── icon.png
+└── tooltips.json
+```
+
+Puis rouvrir FigUI → Plugins.
+
+---
+
+## Fichiers générés / Generated files
+
+Les `.nc` sont écrits à la racine de la SD :
+
+```text
+/sd/surf_NomProjet.nc
+/sd/thread_NomProjet.nc
+…
+```
+
+Les réglages sont conservés **par mode**.
+
+---
+
+## À savoir / Notes
+
+- Ce n’est pas un remplacement de la CAO pour une pièce complexe. C’est l’outil du quotidien.
+- En mode 7, régler d’abord la config source (1–6), puis le schéma.
+- **Ouvrir dans FigUI** ne lance pas la machine.
+- Unités : mm (G21) ou pouces (G20).
+
+---
+
+## Liens / Links
+
+- Plugin : [Franky464/Plugin_Utility-G-code_Generator](https://github.com/Franky464/Plugin_Utility-G-code_Generator)
+- FigUI : [figamore/FigUI](https://github.com/figamore/FigUI)
+- FluidNC : [bdring/FluidNC](https://github.com/bdring/FluidNC)
