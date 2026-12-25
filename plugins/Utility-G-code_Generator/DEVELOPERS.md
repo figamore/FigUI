@@ -1,168 +1,168 @@
-# Utility G-code Generator — Notes développeur
+# Utility G-code Generator — Developer notes
 
-**Version :** 1.4.7  
-**Type :** application web mono-fichier (HTML + CSS + JavaScript)  
-**Langues :** français / anglais (UI, infobulles, aide)  
-**Hôtes :** navigateur autonome **ou** plugin [FigUI](https://github.com/figamore/FigUI) (bridge iframe)
+**Version:** 1.4.7  
+**Type:** single-file web app (HTML + CSS + JavaScript)  
+**Languages:** French / English (UI, tooltips, help)  
+**Hosts:** standalone browser **or** [FigUI](https://github.com/figamore/FigUI) plugin (iframe bridge)
 
-Utilitaire autonome qui génère du **G-code** CNC pour les opérations courantes, avec aperçu **2D XY / XZ** en direct, réglages par mode, et intégration FigUI.
+Self-contained utility that generates CNC **G-code** for common machining patterns, with a live **2D XY / XZ preview**, per-mode settings, and optional FigUI integration.
 
 ---
 
-## Modes d’usinage
+## Machining modes
 
 | # | Mode | Description |
 |---|------|-------------|
-| 1 | **Surfaçage** | Facing rectangulaire, passes Z, chevauchement, opposition / avalant / **alterné**, contour de finition |
-| 2 | **Perçage par détourage** | Fraisage circulaire : traversant, borgne (concentrique), ou diamètre extérieur |
-| 3 | **Matrice de perçages** | Grille rectangulaire ou cercle polaire, passes Z |
-| 4 | **Rayon sur 90°** | Congé d’un coin (AVG / AVD / ARD / ARG), opposition / avalant / **alterné** (pas de remontée Z entre passes en alterné) |
-| 5 | **Trou oblong** | Rainure arrondie ; rainure pure si Ø outil = largeur. Champs en conflit surlignés en rouge |
-| 6 | **Filetage** | Filetage hélicoïdal (écrou interne / vis externe). Aussi utile pour un trou borgne (hélice + tour plat en fond) |
-| 7 | **Créer schéma** | Répète une config **1–6** en grille rectangulaire ou polaire. Avance et broche reprises de la source |
+| 1 | **Surfacing** | Rectangular facing with Z passes, overlap, conventional / climb / **alternating** paths, perimeter finish |
+| 2 | **Contour drilling** | Circular milling: through, blind (concentric), or outer diameter |
+| 3 | **Pattern drilling** | Rectangular grid or polar bolt circle, multi-pass Z |
+| 4 | **90° corner radius** | Fillet on a corner (AVG / AVD / ARD / ARG), conventional / climb / **alternating** (no Z retract between passes when alternating) |
+| 5 | **Oblong / slot** | Rounded slot; pure slot when tool Ø = width. Conflicting fields highlighted in red |
+| 6 | **Threading** | Helical thread milling (internal nut / external screw). Also useful as a blind hole (helix + flat turn at the bottom) |
+| 7 | **Create pattern** | Repeats config **1–6** on a rectangular or polar layout. Feed and spindle are taken from the source config |
 
 ---
 
-## Aperçu
+## Preview
 
-- Vues **XZ** + **XY** à la même échelle, couleurs (rapide / usinage / plongée)
-- **Profil pièce** (pointillés bleus) : rectangles, trous, cercles, oblongs
-- Marqueur **point zéro** et légende
-- Clic sur une **ligne G-code** (ou ↑/↓) : position outil au vrai diamètre
-- Vue ajustée au parcours + géométrie finie
-
----
-
-## G-code et export
-
-- En-tête : projet, machine, cotes brut, version de l’appli
-- **Télécharger `.nc`** depuis le navigateur
-- **Ouvrir dans FigUI** : résumé de confirmation (Annuler / Confirmer), puis écriture `/sd/…` + chargement dans le viewer
+- Split **XZ** + **XY** views with path colors (rapid / cut / plunge)
+- **Finished part** profile (blue dashed): rectangles, holes, contour circles, oblongs
+- **Zero point** marker and legend
+- Click a **G-code line** (or use ↑/↓) to show **tool position** at true tool diameter
+- View fitted to toolpath + finished geometry
 
 ---
 
-## Réglages
+## G-code and export
 
-| Environnement | Persistance |
-|---------------|-------------|
-| **FigUI** | `settings.json` hôte + miroir `localStorage` |
-| **Navigateur seul** | `localStorage` uniquement (pas d’écriture disque arbitraire) |
-
-Les réglages sont stockés **par mode**.  
-Nom, machine, unités et % de plongée sont communs ; le reste est spécifique au mode.
+- Header with project, machine, stock bounds, app version
+- **Download `.nc`** from the browser
+- **Open in FigUI**: confirmation summary (Cancel / Confirm), then write to `/sd/…` and load in the viewer
 
 ---
 
-## i18n et aide
+## Settings
 
-- Chaînes UI, infobulles et aide **FR / EN**
-- Dialogue d’aide intégré par mode (`?`)
+| Environment | Persistence |
+|-------------|-------------|
+| **FigUI** | Host `settings.json` + mirror in `localStorage` |
+| **Standalone browser** | `localStorage` only (browsers cannot write arbitrary files on disk) |
 
----
-
-## Démarrage rapide
-
-### Navigateur (local)
-
-1. Placer `index.html` (et éventuellement `icon.png`) dans un dossier.
-2. Ouvrir `index.html` dans un navigateur récent.
-3. Choisir un mode, régler les paramètres, générer.
-4. **Télécharger G-code** pour obtenir le `.nc`.
-
-### Plugin FigUI
-
-1. Installer comme page plugin FigUI (même HTML).
-2. Les réglages passent par `postMessage` (`saveSettings` / `getSettings`).
-3. **Ouvrir dans FigUI** utilise `writeFile` + `loadFile` / `openFile` (timeout long pour les gros programmes).
+Settings are stored **per operation mode**.  
+Project name, machine, units and plunge % are shared; everything else is mode-specific.
 
 ---
 
-## Prérequis
+## i18n and help
 
-- Navigateur récent avec Canvas 2D et `localStorage`
-- Pour FigUI : hôte qui implémente le bridge (`fluid-request` / `fluid-response`)
-- Unités : **mm** (G21) ou **pouces** (G20)
+- Full **FR / EN** UI strings, tooltips and help
+- In-app **help** dialog per mode (`?`)
+
+---
+
+## Quick start
+
+### Browser (local)
+
+1. Put `index.html` (and optional `icon.png`) in a folder.
+2. Open `index.html` in a modern browser.
+3. Choose a mode, set parameters, generate G-code.
+4. Use **Download G-code** for a `.nc` file.
+
+### FigUI plugin
+
+1. Install as a FigUI plugin page (same HTML).
+2. Settings save via `postMessage` (`saveSettings` / `getSettings`).
+3. **Open in FigUI** uses `writeFile` + `loadFile` / `openFile` (longer timeout for large programs).
+
+---
+
+## Requirements
+
+- Modern browser with Canvas 2D and `localStorage`
+- For FigUI: host that implements the fluid bridge (`fluid-request` / `fluid-response`)
+- Units: **mm** (G21) or **inches** (G20)
 
 ---
 
 ## Architecture
 
-Fichier unique. Zones principales :
+Single file. Main areas:
 
-| Zone | Rôle |
+| Area | Role |
 |------|------|
-| `genSurfacing` … `genSchema` | Générateurs G-code par mode |
-| `parseGCodePaths` | Parcours, arcs, plongées, **position outil par ligne** |
-| `drawPreview` / `drawView` | Aperçu canvas + profil pièce + curseur outil |
-| `getProfileSide` / `buildPartGeometry` | Géométrie finie (mode 7 → config source) |
-| `call()` | Bridge FigUI ; timeout optionnel (`CALL_TIMEOUT_MS` / `CALL_TIMEOUT_FILE_MS`) |
-| `saveSettings` / `loadSettings` | FigUI et/ou `localStorage` |
-| `I18N` / `TOOLTIPS` / `HELP_CONTENT` | Localisation |
-| `buildOpenSummary` / `openInViewer` | Résumé de confirmation avant chargement dans le viewer |
-| `updateOblongConflicts` | Surlignage rouge des champs oblong en conflit |
-| `syncMode7SpeedsFromSource` | Reprend avance / broche de la config source en mode 7 |
+| `genSurfacing` … `genSchema` | G-code generators per mode |
+| `parseGCodePaths` | Paths, arcs, plunges, **per-line tool positions** |
+| `drawPreview` / `drawView` | Canvas preview + finished profile + tool cursor |
+| `getProfileSide` / `buildPartGeometry` | Finished geometry (incl. mode 7 → source config) |
+| `call()` | FigUI bridge; optional timeout (`CALL_TIMEOUT_MS` / `CALL_TIMEOUT_FILE_MS`) |
+| `saveSettings` / `loadSettings` | FigUI and/or `localStorage` |
+| `I18N` / `TOOLTIPS` / `HELP_CONTENT` | Localization |
+| `buildOpenSummary` / `openInViewer` | Confirmation summary before loading in the viewer |
+| `updateOblongConflicts` | Red highlight of conflicting oblong fields |
+| `syncMode7SpeedsFromSource` | Copies feed / spindle from the source config in mode 7 |
 
-**Constante de version :**
+**Version constant:**
 
 ```js
 const APP_VERSION = '1.4.7';
 ```
 
-Affichée dans le badge UI, le titre du document et le commentaire d’en-tête G-code.
+Shown in the UI badge, document title, and G-code header comment.
 
 ---
 
-## Notes sur le bridge FigUI
+## FigUI bridge notes
 
 ```js
 const IS_FIGUI = (window.parent && window.parent !== window);
 ```
 
-- **Pas dans une iframe** → pas de FigUI ; réglages en `localStorage` ; « Ouvrir dans FigUI » indisponible.
-- **Dans FigUI** → API `postMessage` ; opérations fichier avec timeout **30 s** pour ne pas couper un gros G-code.
+- **Not in an iframe** → no FigUI; settings use `localStorage`; “Open in FigUI” is unavailable.
+- **In FigUI** → `postMessage` API; file ops use a **30 s** timeout so large G-code does not hit a short settings timeout.
 
 ---
 
-## Limitations et conseils
+## Known limitations / tips
 
-- Mode **7 + rayon (4)** : le placement des instances dépend du décalage du G-code de coin (mouvements relatifs). Vérifier l’aperçu.
-- Mode autonome : ne met jamais à jour un `settings.json` disque, seulement `localStorage` pour cette origine.
-- L’aperçu est une approximation 2D (pas un simulateur complet).
-- Toujours faire un dry-run sur la machine avant d’usiner.
-- En mode 7, régler d’abord la config source (1–6), puis le schéma. Les vitesses affichées viennent de la source.
-- **Ouvrir dans FigUI** n’exécute pas le job. Le lancement se fait depuis le viewer.
-
----
-
-## Contribuer
-
-1. Fork et branche depuis la dernière version.
-2. Garder l’appli **mono-fichier** sauf raison forte de découper.
-3. Incrémenter `APP_VERSION` (semver : patch / minor / major).
-4. Tester : navigateur autonome **et** FigUI si possible.
-5. Préférer des chaînes FR + EN pour tout nouveau texte UI.
-6. Ouvrir une PR avec les modes touchés et la façon dont c’est testé.
+- Mode **7 + corner (4)**: instance placement depends on how corner G-code is offset (relative moves); validate previews when patterning fillets.
+- Standalone mode never updates a disk `settings.json` — only `localStorage` for that origin.
+- Preview is a 2D approximation (not a full simulator).
+- Always dry-run G-code on the machine controller before cutting.
+- In mode 7, set the source config (1–6) first, then the pattern. Displayed speeds come from the source.
+- **Open in FigUI** does not start the job. The job is started from the viewer.
 
 ---
 
-## Licence
+## Contributing
 
-*(À compléter, par ex. MIT.)*
+1. Fork and branch from the latest release.
+2. Keep the app **single-file** unless there is a strong reason to split.
+3. Bump `APP_VERSION` (semver: patch / minor / major).
+4. Test: standalone browser **and** FigUI if possible.
+5. Prefer clear FR+EN strings for any new UI text.
+6. Open a PR with a short description of modes affected and how you tested.
 
 ---
 
-## Changelog (haut niveau)
+## License
 
-| Version | Points marquants |
-|---------|------------------|
-| **1.4.7** | Résumé de confirmation avant ouverture dans FigUI ; conflits oblong en rouge ; vitesses mode 7 reprises de la source ; finition avalant du surfaçage en G01 |
-| **1.4.x** | Réglages FigUI + local ; timeouts fichier plus longs ; curseur outil sur ligne G-code ; bouton télécharger ; cercle fini en détourage ; parcours alterné du rayon |
-| **1.3.x** | Profil pièce (pointillés bleus), légende, layout, côté profil mode 7 depuis la source |
-| Antérieur | Générateurs de base, aperçu double vue, i18n, aide |
+*(Add your license here, e.g. MIT.)*
+
+---
+
+## Changelog (high level)
+
+| Version | Highlights |
+|---------|------------|
+| **1.4.7** | Confirmation summary before Open in FigUI; oblong conflicts in red; mode 7 speeds taken from source; climb surfacing finish close is G01 |
+| **1.4.x** | FigUI/local dual settings; longer file timeouts; G-code line → tool cursor; download button; contour finished circle; corner alternating path |
+| **1.3.x** | Part profile (blue dashed), legend, layout, mode 7 profile side from source |
+| Earlier | Core generators, dual-pane preview, i18n, help |
 
 ---
 
 ## Support
 
-- Bugs : mode, paramètres, et G-code exemple si possible
-- Idées : une demande ciblée (un mode ou un comportement d’aperçu)
+- Issues: bug reports with **mode**, **parameters**, and sample G-code if possible
+- Feature ideas: prefer scoped requests (one mode or one preview behavior)
