@@ -1482,6 +1482,7 @@ function saveSettingsToLocalStorage(data) {
 }
 
 let generatedCode = '';
+let generatedParams = null; // snapshot of the last successful generation
 
 function setStatus(msg, cls) {
   const el = document.getElementById('status');
@@ -1499,6 +1500,12 @@ function str(id) {
   return el ? (el.value || '').trim() : '';
 }
 function fmt(v) { return Number(v).toFixed(3); }
+/** Feed: keep integers clean, preserve fractions (avoid F0). */
+function fmtFeed(v) {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return '0';
+  return (Math.abs(n - Math.round(n)) < 1e-6) ? String(Math.round(n)) : n.toFixed(3);
+}
 function showModePanel(op) {
   document.querySelectorAll('.mode-panel').forEach(el => el.classList.add('hidden'));
   const panel = document.getElementById('panel-' + op);
@@ -2649,7 +2656,7 @@ function genSurfacing(p) {
   for (let i = 0; i < numPassesZ; i++) {
     currentZ -= Math.min(p.depth_per_pass, p.total_depth - i * p.depth_per_pass);
     g.push(`; Pass ${i + 1} at Z=${fmt(currentZ)}`);
-    g.push(`G01 Z${fmt(currentZ)} F${Math.round(plunge)} ; Plunge`);
+    g.push(`G01 Z${fmt(currentZ)} F${fmtFeed(plunge)} ; Plunge`);
     let currentY = initialY;
     for (let j = 0; j < numPassesY; j++) {
       if (currentY > p.start_y + p.length_y) break;
@@ -2682,7 +2689,7 @@ function genSurfacing(p) {
   g.push('; Perimeter finish (tool radius offset)');
   g.push(`G00 Z${fmt(p.clearance_height)}`);
   g.push(`G00 X${fmt(xMin)} Y${fmt(yMin)}`);
-  g.push(`G01 Z${fmt(finalZ)} F${Math.round(plunge)} ; Plunge`);
+  g.push(`G01 Z${fmt(finalZ)} F${fmtFeed(plunge)} ; Plunge`);
 
   if (pathCode === '1') {
     g.push(`G01 X${fmt(xMax)} Y${fmt(yMin)} F${feed}`);
@@ -2741,7 +2748,7 @@ function genContour(p) {
       if (isBlind && r < toolR) r = toolR;
       const tx = p.start_x + r;
       g.push(`G01 X${fmt(tx)} Y${fmt(p.start_y)}`);
-      g.push(`G01 Z${fmt(currentZ)} F${Math.round(plunge)} ; Plunge`);
+      g.push(`G01 Z${fmt(currentZ)} F${fmtFeed(plunge)} ; Plunge`);
       g.push(pathIsConv
         ? `G02 X${fmt(tx)} Y${fmt(p.start_y)} I${fmt(-r)} J0.000 F${Math.round(p.feed_rate)}`
         : `G03 X${fmt(tx)} Y${fmt(p.start_y)} I${fmt(-r)} J0.000 F${Math.round(p.feed_rate)}`);
@@ -2812,7 +2819,7 @@ function genMatrix(p) {
     for (let k = 0; k < numPassesZ; k++) {
       currentZ -= Math.min(p.depth_per_pass, p.total_depth - k * p.depth_per_pass);
       if (k > 0) g.push(`G00 Z${fmt(prevZ + approachOffset)} ; approach`);
-      g.push(`G01 Z${fmt(currentZ)} F${Math.round(plunge)} ; Plunge pass ${k + 1}`);
+      g.push(`G01 Z${fmt(currentZ)} F${fmtFeed(plunge)} ; Plunge pass ${k + 1}`);
       prevZ = currentZ;
       if (k < numPassesZ - 1) g.push(`G00 Z${fmt(p.clearance_height)} ; clearance`);
     }
@@ -2930,7 +2937,7 @@ function genCorner(p) {
     const mv = useRev ? rev : fwd;
     g.push(`; Pass ${i + 1} at Z=${fmt(targetZ)}` + (isAlternate ? (useRev ? ' (rev)' : ' (fwd)') : ''));
     g.push('G90 ; Coord Absolute');
-    g.push(`G01 Z${fmt(targetZ)} F${Math.round(plunge)} ; Plunge`);
+    g.push(`G01 Z${fmt(targetZ)} F${fmtFeed(plunge)} ; Plunge`);
     g.push('G91 ; Coord Relative');
     g.push(mv.arcCmd);
     g.push('G90 ; Coord Absolute');
@@ -2997,7 +3004,7 @@ function genOblong(p) {
     g.push(`; Pass ${i + 1} at Z=${fmt(targetZ)}`);
 
     // Plongée uniquement
-    g.push(`G01 Z${fmt(targetZ)} F${Math.round(plunge)} ; Plunge`);
+    g.push(`G01 Z${fmt(targetZ)} F${fmtFeed(plunge)} ; Plunge`);
 
     g.push('G91 ; Coord Relative');
 
@@ -3478,6 +3485,7 @@ async function generate() {
       default: throw new Error(tr('unknownMode'));
     }
     generatedCode = generateHeader(p, result.stockX, result.stockY, result.stockZ) + '\n' + result.body + '\n' + footer(p.clearance_height);
+    generatedParams = p;
     document.getElementById('gcode-output').value = generatedCode;
     document.getElementById('open-btn').disabled = false;
     const dlBtn = document.getElementById('download-btn');
@@ -3500,12 +3508,16 @@ async function generate() {
   }
 }
 
+function fileBaseName(p) {
+  const names = { '1': 'surf', '2': 'contour', '3': 'matrix', '4': 'corner', '5': 'oblong', '6': 'thread', '7': 'schema' };
+  const safe = (p.project_name || 'test').replace(/[<>:"/\\|?*]+/g, '_');
+  return (names[p.operation] || 'op') + '_' + safe + '.nc';
+}
+
 function downloadGCode() {
   if (!generatedCode) { setStatus(tr('generateFirst'), 'err'); return; }
-  const p = collectParams();
-  const safe = (p.project_name || 'test').replace(/[<>:"/\\|?*\s]+/g, '_');
-  const names = { '1': 'surf', '2': 'contour', '3': 'matrix', '4': 'corner', '5': 'oblong', '6': 'thread', '7': 'schema' };
-  const fname = (names[p.operation] || 'op') + '_' + safe + '.nc';
+  const p = generatedParams || collectParams();
+  const fname = fileBaseName(p);
   const blob = new Blob([generatedCode], { type: 'text/plain;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -3537,18 +3549,18 @@ function buildOpenSummary(p) {
     '1': 'opSurfacing', '2': 'opContour', '3': 'opMatrix',
     '4': 'opCorner', '5': 'opOblong', '6': 'opThread', '7': 'opSchema'
   };
-  const names = { '1': 'surf', '2': 'contour', '3': 'matrix', '4': 'corner', '5': 'oblong', '6': 'thread', '7': 'schema' };
-  const safe = (p.project_name || 'test').replace(/[<>:"/\\|?*\s]+/g, '_');
-  const fname = (names[p.operation] || 'op') + '_' + safe + '.nc';
+  const fname = fileBaseName(p);
   const rows = [];
   const add = (k, v) => rows.push([k, v]);
 
   let tool = p.tool_diameter, feed = p.feed_rate, spindle = p.spindle_speed;
   let depth = p.total_depth, dpp = p.depth_per_pass;
+  let startZ = p.start_z;
   if (p.operation === '7') {
     const src = collectParamsForOp(String(p.schema_source || '1'));
     tool = src.tool_diameter; feed = src.feed_rate; spindle = src.spindle_speed;
     depth = src.total_depth; dpp = src.depth_per_pass;
+    startZ = src.start_z;
   }
 
   add(tr('operationMode'), tr(modeKeys[p.operation] || 'opSurfacing'));
@@ -3559,7 +3571,7 @@ function buildOpenSummary(p) {
   add(tr('feedRate'), Math.round(feed) + ' ' + u + '/min');
   add(tr('spindleSpeed'), Math.round(spindle) + ' RPM');
   add(tr('plungePercent'), p.plunge_percent + ' %');
-  add('X / Y / Z', n2(p.start_x) + ' / ' + n2(p.start_y) + ' / ' + n2(p.start_z) + ' ' + u);
+  add('X / Y / Z', n2(p.start_x) + ' / ' + n2(p.start_y) + ' / ' + n2(startZ) + ' ' + u);
   add(tr('clearance'), n2(p.clearance_height) + ' ' + u);
   add(tr('depthPerPass') + ' / ' + tr('totalDepth'), n2(dpp) + ' / ' + n2(depth) + ' ' + u);
 
@@ -3616,8 +3628,8 @@ function closeConfirm() {
 }
 
 function openInViewer() {
-  if (!generatedCode) { setStatus(tr('generateFirst'), 'err'); return; }
-  const p = collectParams();
+  if (!generatedCode || !generatedParams) { setStatus(tr('generateFirst'), 'err'); return; }
+  const p = generatedParams;
   const rows = buildOpenSummary(p);
   const table = document.getElementById('confirm-table');
   const title = document.getElementById('confirm-title');
@@ -3636,11 +3648,9 @@ function openInViewer() {
 
 async function confirmOpenInViewer() {
   closeConfirm();
-  if (!generatedCode) { setStatus(tr('generateFirst'), 'err'); return; }
-  const p = collectParams();
-  const safe = (p.project_name || 'test').replace(/[<>:"/\\|?*]/g, '_');
-  const names = { '1': 'surf', '2': 'contour', '3': 'matrix', '4': 'corner', '5': 'oblong', '6': 'thread', '7': 'schema' };
-  const path = `/sd/${names[p.operation] || 'op'}_${safe}.nc`;
+  if (!generatedCode || !generatedParams) { setStatus(tr('generateFirst'), 'err'); return; }
+  const p = generatedParams;
+  const path = '/sd/' + fileBaseName(p);
   try {
     await saveSettings();
     setStatus(tr('saving'), '');
