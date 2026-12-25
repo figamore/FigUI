@@ -1,7 +1,7 @@
 {
   "name": "Utility-G-code Generator",
-  "description": "Generate utility G-code (surfacing, contour drilling, matrix, corner radius, oblong hole, threading) with live preview.",
-  "version": "1.4.6",
+  "description": "Générateur G-code multi-opérations : surfaçage, perçages contour, matrice, rayon 90°, trou oblong, filetage. Pour FigUI / FluidNC.",
+  "version": "1.4.7",
   "layout": "full",
   "icon": "icon.png",
   "layoutTablet": "full",

@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Utility-G-code Generator v1.4.6</title>
+<title>Utility-G-code Generator v1.4.7</title>
 <link rel="icon" type="image/png" href="icon.png">
 <link rel="apple-touch-icon" href="icon.png">
 <style>
@@ -47,6 +47,13 @@ input[type=number], input[type=text], select {
   font-size: 13px; padding: 5px 8px; outline: none;
 }
 input:focus, select:focus { border-color: var(--accent, #f0a030); }
+label.field-error { color: #ef4444; font-weight: 700; }
+input.field-error {
+  color: #ef4444;
+  border-color: #ef4444;
+  font-weight: 700;
+}
+input.field-error:focus { border-color: #ef4444; }
 select { cursor: pointer; }
 .mode-select {
   font-size: 14px !important;
@@ -264,6 +271,55 @@ select { cursor: pointer; }
 .language-section { padding-top: 8px; padding-bottom: 8px; }
 .language-section select { font-weight: 600; }
 
+.confirm-dialog {
+  width: min(460px, 100%);
+  background: var(--surface, #151c28);
+  border: 1px solid var(--border, #222840);
+  border-radius: 10px;
+  display: flex; flex-direction: column;
+  overflow: hidden;
+  box-shadow: 0 12px 40px rgba(0,0,0,.45);
+}
+.confirm-header {
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border, #222840);
+  background: var(--elevated, #1a2235);
+  font-size: 15px; font-weight: 700;
+}
+.confirm-body { padding: 12px 14px 6px; }
+.confirm-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.confirm-table td {
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--border, #222840);
+  vertical-align: top;
+}
+.confirm-table td:first-child {
+  color: var(--text-muted, #6a7898);
+  width: 42%;
+  font-size: 12px;
+}
+.confirm-table td:last-child { font-weight: 600; }
+.confirm-actions {
+  display: flex; justify-content: flex-end; gap: 8px;
+  padding: 12px 14px;
+  border-top: 1px solid var(--border, #222840);
+}
+.confirm-btn {
+  padding: 8px 16px;
+  border-radius: 6px; font-size: 13px; font-weight: 700; cursor: pointer;
+}
+.confirm-btn.cancel {
+  background: var(--elevated, #1a2235);
+  border: 1px solid var(--border, #222840);
+  color: var(--text-primary, #e2e6f4);
+}
+.confirm-btn.ok {
+  background: var(--accent, #f0a030);
+  border: none;
+  color: #000;
+}
+.confirm-btn:hover { filter: brightness(1.08); }
+
 .help-overlay {
   position: fixed; inset: 0; z-index: 1000;
   background: rgba(0,0,0,.65);
@@ -469,8 +525,8 @@ const TOOLTIPS = {
         start_z: "Altitude Z de départ utilisée pour chaque instance (via les paramètres de la config source).",
         clearance_height: "Hauteur de dégagement en Z entre les instances du schéma.",
         tool_diameter: "Ø outil (informatif ici ; celui de la config source est utilisé pour l’usinage).",
-        spindle_speed: "Broche (informatif ; celle de la config source est utilisée).",
-        feed_rate: "Avance (informative ; celle de la config source est utilisée).",
+        spindle_speed: "Broche RPM reprise automatiquement de la configuration source (verrouillée en mode 7).",
+        feed_rate: "Avance (mm/min) reprise automatiquement de la configuration source (verrouillée en mode 7).",
         depth_per_pass: "Prof. / passe (informative ; celle de la config source est utilisée).",
         total_depth: "Prof. totale (informative ; celle de la config source est utilisée).",
         schema_layout: "Disposition des instances : rectangulaire (grille) ou polaire (cercle).",
@@ -596,8 +652,8 @@ const TOOLTIPS = {
         start_z: "Start Z used for each instance (via the source configuration parameters).",
         clearance_height: "Z clearance height between schema instances.",
         tool_diameter: "Tool Ø (informational here; the source config tool is used for machining).",
-        spindle_speed: "Spindle (informational; source config value is used).",
-        feed_rate: "Feed (informational; source config value is used).",
+        spindle_speed: "Spindle RPM copied automatically from the source configuration (locked in mode 7).",
+        feed_rate: "Feed rate (mm/min) copied automatically from the source configuration (locked in mode 7).",
         depth_per_pass: "Depth / pass (informational; source config value is used).",
         total_depth: "Total depth (informational; source config value is used).",
         schema_layout: "Instance layout: rectangular (grid) or polar (circle).",
@@ -680,6 +736,10 @@ const I18N = {
     partProfile: "Pièce",
     zeroPoint: "Point Zéro",
     openViewer: "Ouvrir dans figUI",
+    confirmOpenTitle: "Confirmer l’ouverture",
+    confirmOpen: "Confirmer",
+    cancelOpen: "Annuler",
+    fileLabel: "Fichier",
     downloadGcode: "Télécharger G-code",
     toolAtLine: "Outil ligne {n}",
     gcodeDownloaded: "G-code téléchargé",
@@ -798,6 +858,10 @@ const I18N = {
     partProfile: "Part",
     zeroPoint: "Zero point",
     openViewer: "Open in figUI",
+    confirmOpenTitle: "Confirm open",
+    confirmOpen: "Confirm",
+    cancelOpen: "Cancel",
+    fileLabel: "File",
     downloadGcode: "Download G-code",
     toolAtLine: "Tool at line {n}",
     gcodeDownloaded: "G-code downloaded",
@@ -944,6 +1008,8 @@ function updateSchemaLayoutUI() {
 async function changeLanguage(lang) {
   settingsCache.language = (lang === "en") ? "en" : "fr";
   applyLanguage();
+  if (str('operation') === '7') setSpeedFieldsEditable(false);
+  else setSpeedFieldsEditable(true);
   try { await saveSettings(); } catch (_) {}
 }
 document.addEventListener('click', (e) => {
@@ -953,7 +1019,10 @@ document.addEventListener('click', (e) => {
 });
 
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') closeHelp();
+  if (e.key === 'Escape') {
+    closeConfirm();
+    closeHelp();
+  }
 });
 
 document.addEventListener("DOMContentLoaded", () => {
@@ -961,6 +1030,11 @@ document.addEventListener("DOMContentLoaded", () => {
   if (selector) {
     selector.addEventListener("change", () => changeLanguage(selector.value));
   }
+  document.getElementById('confirm-cancel')?.addEventListener('click', closeConfirm);
+  document.getElementById('confirm-ok')?.addEventListener('click', confirmOpenInViewer);
+  document.getElementById('confirm-overlay')?.addEventListener('click', (e) => {
+    if (e.target.id === 'confirm-overlay') closeConfirm();
+  });
   applyLanguage();
 });
 </script>
@@ -1320,7 +1394,7 @@ document.addEventListener("DOMContentLoaded", () => {
       <button class="action-btn" id="open-btn" onclick="openInViewer()" disabled data-i18n="openViewer">Ouvrir dans le figUI</button>
       <button class="action-btn" id="download-btn" onclick="downloadGCode()" disabled data-i18n="downloadGcode">Télécharger G-code</button>
       <button class="action-btn" id="help-btn" type="button">?</button>
-      <span class="app-version" id="app-version">v1.4.6</span>
+      <span class="app-version" id="app-version">v1.4.7</span>
       <span id="status"></span>
     </div>
   </div>
@@ -1328,7 +1402,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
 <script>
 /** Version de l'application — à incrémenter à chaque modification significative */
-const APP_VERSION = '1.4.6';
+const APP_VERSION = '1.4.7';
 
 /* ========== FigUI bridge + fallback navigateur local ========== */
 let msgId = 0;
@@ -2482,6 +2556,8 @@ async function loadSettings() {
     settingsCache.last_operation = newOp;
     prevOp = newOp;
     applyTooltips();
+    if (newOp === '7') syncMode7SpeedsFromSource();
+    else setSpeedFieldsEditable(true);
     generate();
   });
 })();
@@ -2510,6 +2586,9 @@ async function loadSettings() {
     }
     if (el.id === 'schema_layout') {
       updateSchemaLayoutUI();
+    }
+    if (el.id === 'schema_source') {
+      syncMode7SpeedsFromSource(el.value);
     }
     if (el.tagName === 'SELECT') trigger(0);
   });
@@ -2564,13 +2643,13 @@ function genSurfacing(p) {
   let g = [];
   g.push(`; Surfacing (${labels[p.path_type] || 'Opposition'})`);
   g.push(`G01 Z${fmt(p.clearance_height)} S${Math.round(p.spindle_speed)} F${Math.round(p.feed_rate)}`);
-  if (pathCode === '2') g.push(`G01 X${fmt(initialX)} Y${fmt(endY)}`);
-  else g.push(`G01 X${fmt(initialX)} Y${fmt(initialY)}`);
+  // Avalant : même point de départ que les autres modes (pas d'aller-retour vers Y max)
+  g.push(`G01 X${fmt(initialX)} Y${fmt(initialY)}`);
   let currentZ = p.start_z;
   for (let i = 0; i < numPassesZ; i++) {
     currentZ -= Math.min(p.depth_per_pass, p.total_depth - i * p.depth_per_pass);
     g.push(`; Pass ${i + 1} at Z=${fmt(currentZ)}`);
-    g.push(`G01 Z${fmt(currentZ)} F${fmt(plunge)}`);
+    g.push(`G01 Z${fmt(currentZ)} F${Math.round(plunge)} ; Plunge`);
     let currentY = initialY;
     for (let j = 0; j < numPassesY; j++) {
       if (currentY > p.start_y + p.length_y) break;
@@ -2603,7 +2682,7 @@ function genSurfacing(p) {
   g.push('; Perimeter finish (tool radius offset)');
   g.push(`G00 Z${fmt(p.clearance_height)}`);
   g.push(`G00 X${fmt(xMin)} Y${fmt(yMin)}`);
-  g.push(`G01 Z${fmt(finalZ)} F${fmt(plunge)}`);
+  g.push(`G01 Z${fmt(finalZ)} F${Math.round(plunge)} ; Plunge`);
 
   if (pathCode === '1') {
     g.push(`G01 X${fmt(xMax)} Y${fmt(yMin)} F${feed}`);
@@ -2614,7 +2693,7 @@ function genSurfacing(p) {
     g.push(`G01 X${fmt(xMax)} Y${fmt(yMin)} F${feed}`);
     g.push(`G01 X${fmt(xMax)} Y${fmt(endY)} F${feed}`);
     g.push(`G01 X${fmt(xMin)} Y${fmt(endY)} F${feed}`);
-    g.push(`G00 X${fmt(xMin)} Y${fmt(yMin)} Z${fmt(p.clearance_height)}`);
+    g.push(`G01 X${fmt(xMin)} Y${fmt(yMin)} F${feed}`);
   } else {
     g.push(`G01 X${fmt(xMin)} Y${fmt(endY)} F${feed}`);
     g.push(`G01 X${fmt(xMax)} Y${fmt(endY)} F${feed}`);
@@ -2662,7 +2741,7 @@ function genContour(p) {
       if (isBlind && r < toolR) r = toolR;
       const tx = p.start_x + r;
       g.push(`G01 X${fmt(tx)} Y${fmt(p.start_y)}`);
-      g.push(`G01 Z${fmt(currentZ)} F${fmt(plunge)}`);
+      g.push(`G01 Z${fmt(currentZ)} F${Math.round(plunge)} ; Plunge`);
       g.push(pathIsConv
         ? `G02 X${fmt(tx)} Y${fmt(p.start_y)} I${fmt(-r)} J0.000 F${Math.round(p.feed_rate)}`
         : `G03 X${fmt(tx)} Y${fmt(p.start_y)} I${fmt(-r)} J0.000 F${Math.round(p.feed_rate)}`);
@@ -2733,7 +2812,7 @@ function genMatrix(p) {
     for (let k = 0; k < numPassesZ; k++) {
       currentZ -= Math.min(p.depth_per_pass, p.total_depth - k * p.depth_per_pass);
       if (k > 0) g.push(`G00 Z${fmt(prevZ + approachOffset)} ; approach`);
-      g.push(`G01 Z${fmt(currentZ)} F${fmt(plunge)} ; pass ${k + 1}`);
+      g.push(`G01 Z${fmt(currentZ)} F${Math.round(plunge)} ; Plunge pass ${k + 1}`);
       prevZ = currentZ;
       if (k < numPassesZ - 1) g.push(`G00 Z${fmt(p.clearance_height)} ; clearance`);
     }
@@ -2851,7 +2930,7 @@ function genCorner(p) {
     const mv = useRev ? rev : fwd;
     g.push(`; Pass ${i + 1} at Z=${fmt(targetZ)}` + (isAlternate ? (useRev ? ' (rev)' : ' (fwd)') : ''));
     g.push('G90 ; Coord Absolute');
-    g.push(`G01 Z${fmt(targetZ)} F${fmt(plunge)}`);
+    g.push(`G01 Z${fmt(targetZ)} F${Math.round(plunge)} ; Plunge`);
     g.push('G91 ; Coord Relative');
     g.push(mv.arcCmd);
     g.push('G90 ; Coord Absolute');
@@ -2918,7 +2997,7 @@ function genOblong(p) {
     g.push(`; Pass ${i + 1} at Z=${fmt(targetZ)}`);
 
     // Plongée uniquement
-    g.push(`G01 Z${fmt(targetZ)} F${fmt(plunge)}`);
+    g.push(`G01 Z${fmt(targetZ)} F${Math.round(plunge)} ; Plunge`);
 
     g.push('G91 ; Coord Relative');
 
@@ -3135,6 +3214,52 @@ function estimateFootprint(sourceOp, p) {
   }
 }
 
+/** Force la valeur affichée d'un input (même s'il est en lecture seule). */
+function forceInputValue(el, value) {
+  if (!el || !Number.isFinite(value)) return;
+  const wasRO = el.readOnly;
+  el.readOnly = false;
+  const shown = (Math.abs(value - Math.round(value)) < 1e-6) ? String(Math.round(value)) : String(value);
+  el.value = shown;
+  el.setAttribute('value', shown);
+  el.readOnly = wasRO;
+}
+
+/** Mode 7 : avance + broche toujours reprises de la configuration source (même source que le G-code). */
+function syncMode7SpeedsFromSource(sourceOp) {
+  const srcOp = String(sourceOp || str('schema_source') || '1');
+  const src = collectParamsForOp(srcOp);
+  const feed = Number(src.feed_rate);
+  const spindle = Number(src.spindle_speed);
+
+  const feedEl = document.getElementById('feed_rate');
+  const spindleEl = document.getElementById('spindle_speed');
+  forceInputValue(feedEl, feed);
+  forceInputValue(spindleEl, spindle);
+
+  if (!settingsCache.schema_pattern) settingsCache.schema_pattern = {};
+  settingsCache.schema_pattern.feed_rate = feed;
+  settingsCache.schema_pattern.spindle_speed = spindle;
+  settingsCache.schema_pattern.schema_source = srcOp;
+
+  setSpeedFieldsEditable(false);
+}
+
+function setSpeedFieldsEditable(editable) {
+  const feedEl = document.getElementById('feed_rate');
+  const spindleEl = document.getElementById('spindle_speed');
+  const lockedTip = (typeof getLanguage === 'function' && getLanguage() === 'en')
+    ? 'Locked: taken from the source configuration'
+    : 'Verrouillé : repris de la configuration source';
+  for (const el of [feedEl, spindleEl]) {
+    if (!el) continue;
+    el.readOnly = !editable;
+    el.style.opacity = editable ? '' : '1';
+    el.style.borderColor = editable ? '' : 'var(--accent, #f0a030)';
+    if (!editable) el.title = lockedTip;
+  }
+}
+
 function genSchema(p) {
   const sourceOp = String(p.schema_source || '1');
   if (!['1', '2', '3', '4', '5', '6'].includes(sourceOp)) {
@@ -3300,9 +3425,47 @@ function collectParams() {
   return base;
 }
 
+function setFieldError(id, on) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.classList.toggle('field-error', !!on);
+  const label = el.previousElementSibling;
+  if (label && label.tagName === 'LABEL') label.classList.toggle('field-error', !!on);
+}
+
+/** Mode 5 : surligne en rouge les champs oblong en conflit (Ø outil / X / Y / largeur). */
+function updateOblongConflicts() {
+  const ids = ['tool_diameter', 'ob_length_x', 'ob_length_y', 'ob_width'];
+  ids.forEach(id => setFieldError(id, false));
+  if (str('operation') !== '5') return;
+
+  const tool = num('tool_diameter', 0);
+  const x = num('ob_length_x', 0);
+  const y = num('ob_length_y', 0);
+  const w = num('ob_width', 0);
+
+  // Largeur (rayon de rainure) doit être >= Ø outil
+  if (tool > w) {
+    setFieldError('tool_diameter', true);
+    setFieldError('ob_width', true);
+  }
+  // X / Y doivent contenir la largeur et l'outil
+  if (x < w || x < tool) setFieldError('ob_length_x', true);
+  if (y < w || y < tool) setFieldError('ob_length_y', true);
+  if (x < tool || y < tool) setFieldError('tool_diameter', true);
+  if (x < w || y < w) setFieldError('ob_width', true);
+}
+
 async function generate() {
   try {
+    updateOblongConflicts();
     const p = collectParams();
+    if (p.operation === '7') {
+      const src = collectParamsForOp(String(p.schema_source || '1'));
+      p.spindle_speed = src.spindle_speed;
+      p.feed_rate = src.feed_rate;
+      syncMode7SpeedsFromSource(p.schema_source);
+    }
     let result;
     switch (p.operation) {
       case '1': result = genSurfacing(p); break;
@@ -3329,8 +3492,10 @@ async function generate() {
     }
     requestAnimationFrame(() => drawPreview(generatedCode, previewTool, profileSide, partGeometry));
     const ok = await saveSettings();
+    if (p.operation === '7') syncMode7SpeedsFromSource(p.schema_source);
     setStatus(ok ? tr('gcodeGeneratedPreviewOk') : tr('gcodeGeneratedSettingsError'), ok ? 'ok' : 'err');
   } catch (e) {
+    updateOblongConflicts();
     setStatus(e.message || String(e), 'err');
   }
 }
@@ -3341,7 +3506,7 @@ function downloadGCode() {
   const safe = (p.project_name || 'test').replace(/[<>:"/\\|?*\s]+/g, '_');
   const names = { '1': 'surf', '2': 'contour', '3': 'matrix', '4': 'corner', '5': 'oblong', '6': 'thread', '7': 'schema' };
   const fname = (names[p.operation] || 'op') + '_' + safe + '.nc';
-  const blob = new Blob([generatedCode], { type: 'text/plain; Charset=utf-8' });
+  const blob = new Blob([generatedCode], { type: 'text/plain;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
@@ -3353,7 +3518,124 @@ function downloadGCode() {
   setStatus(tr('gcodeDownloaded') + ' · ' + fname, 'ok');
 }
 
-async function openInViewer() {
+function n2(v) { return Number(v).toFixed(2); }
+
+function pathLabel(v) {
+  const map = {
+    conventional: tr('opposition'),
+    climb: tr('climb'),
+    alternate: tr('alternate'),
+    right: tr('rightG02'),
+    left: tr('leftG03')
+  };
+  return map[v] || v || '—';
+}
+
+function buildOpenSummary(p) {
+  const u = p.global_units || 'mm';
+  const modeKeys = {
+    '1': 'opSurfacing', '2': 'opContour', '3': 'opMatrix',
+    '4': 'opCorner', '5': 'opOblong', '6': 'opThread', '7': 'opSchema'
+  };
+  const names = { '1': 'surf', '2': 'contour', '3': 'matrix', '4': 'corner', '5': 'oblong', '6': 'thread', '7': 'schema' };
+  const safe = (p.project_name || 'test').replace(/[<>:"/\\|?*\s]+/g, '_');
+  const fname = (names[p.operation] || 'op') + '_' + safe + '.nc';
+  const rows = [];
+  const add = (k, v) => rows.push([k, v]);
+
+  let tool = p.tool_diameter, feed = p.feed_rate, spindle = p.spindle_speed;
+  let depth = p.total_depth, dpp = p.depth_per_pass;
+  if (p.operation === '7') {
+    const src = collectParamsForOp(String(p.schema_source || '1'));
+    tool = src.tool_diameter; feed = src.feed_rate; spindle = src.spindle_speed;
+    depth = src.total_depth; dpp = src.depth_per_pass;
+  }
+
+  add(tr('operationMode'), tr(modeKeys[p.operation] || 'opSurfacing'));
+  add(tr('projectName'), p.project_name);
+  add(tr('fileLabel'), fname);
+  add(tr('units'), u === 'in' ? 'in (G20)' : 'mm (G21)');
+  add(tr('toolDiameter'), n2(tool) + ' ' + u);
+  add(tr('feedRate'), Math.round(feed) + ' ' + u + '/min');
+  add(tr('spindleSpeed'), Math.round(spindle) + ' RPM');
+  add(tr('plungePercent'), p.plunge_percent + ' %');
+  add('X / Y / Z', n2(p.start_x) + ' / ' + n2(p.start_y) + ' / ' + n2(p.start_z) + ' ' + u);
+  add(tr('clearance'), n2(p.clearance_height) + ' ' + u);
+  add(tr('depthPerPass') + ' / ' + tr('totalDepth'), n2(dpp) + ' / ' + n2(depth) + ' ' + u);
+
+  if (p.operation === '1') {
+    add(tr('widthX') + ' × ' + tr('lengthY'), n2(p.width_x) + ' × ' + n2(p.length_y) + ' ' + u);
+    add(tr('overlapPercent'), p.overlap_percent + ' %');
+    add(tr('pathType'), pathLabel(p.path_type));
+  } else if (p.operation === '2') {
+    add(tr('holeDiameter'), n2(p.hole_diameter) + ' ' + u);
+    add(tr('drillingType'), p.drilling_type);
+    add(tr('path'), pathLabel(p.path_type));
+  } else if (p.operation === '3') {
+    if (p.matrix_layout === 'polar') {
+      add('Layout', 'Polar');
+      add(tr('radius'), n2(p.polar_radius) + ' ' + u);
+      add('N', String(p.polar_num_holes));
+    } else {
+      add('Layout', 'Rect');
+      add(tr('columns') + ' × ' + tr('rows'), p.num_cols + ' × ' + p.num_rows);
+      add(tr('spacingX') + ' / ' + tr('spacingY'), n2(p.spacing_x) + ' / ' + n2(p.spacing_y) + ' ' + u);
+    }
+  } else if (p.operation === '4') {
+    add(tr('radius'), n2(p.radius) + ' ' + u);
+    add(tr('corner'), p.corner_type);
+    add(tr('path'), pathLabel(p.path_type));
+  } else if (p.operation === '5') {
+    add(tr('lengthX') + ' / Y', n2(p.length_x) + ' / ' + n2(p.length_y) + ' ' + u);
+    add(tr('width'), n2(p.width) + ' ' + u);
+    add(tr('path'), pathLabel(p.path_type));
+  } else if (p.operation === '6') {
+    add(tr('threadHoleDiameter'), n2(p.hole_diameter) + ' ' + u);
+    const threadLen = p.thread_pitch * p.thread_number;
+    const threadLenStr = (Math.abs(threadLen - Math.round(threadLen)) < 1e-6) ? String(Math.round(threadLen)) : n2(threadLen);
+    add(tr('threadPitch') + ' × ' + tr('threadCount'), n2(p.thread_pitch) + ' × ' + p.thread_number + ' (= ' + threadLenStr + ' ' + u + ')');
+    add(tr('type'), p.thread_type === 'screw_external' ? tr('externalScrew') : tr('internalNut'));
+    add(tr('direction'), pathLabel(p.path_type));
+  } else if (p.operation === '7') {
+    add(tr('sourceConfig'), tr(modeKeys[String(p.schema_source)] || 'opSurfacing'));
+    add('Layout', p.schema_layout === 'polar' ? 'Polar' : 'Rect');
+    if (p.schema_layout === 'polar') {
+      add(tr('radius'), n2(p.schema_polar_radius) + ' ' + u);
+      add('N', String(p.schema_polar_num));
+    } else {
+      add('N X × Y', p.schema_num_x + ' × ' + p.schema_num_y);
+      add(tr('spacingX') + ' / ' + tr('spacingY'), n2(p.schema_step_x) + ' / ' + n2(p.schema_step_y) + ' ' + u);
+    }
+  }
+  return rows;
+}
+
+function closeConfirm() {
+  const ov = document.getElementById('confirm-overlay');
+  if (ov) ov.classList.add('hidden');
+}
+
+function openInViewer() {
+  if (!generatedCode) { setStatus(tr('generateFirst'), 'err'); return; }
+  const p = collectParams();
+  const rows = buildOpenSummary(p);
+  const table = document.getElementById('confirm-table');
+  const title = document.getElementById('confirm-title');
+  const okBtn = document.getElementById('confirm-ok');
+  const cancelBtn = document.getElementById('confirm-cancel');
+  if (title) title.textContent = tr('confirmOpenTitle');
+  if (okBtn) okBtn.textContent = tr('confirmOpen');
+  if (cancelBtn) cancelBtn.textContent = tr('cancelOpen');
+  if (table) {
+    table.innerHTML = rows.map(([k, v]) =>
+      '<tr><td>' + k + '</td><td>' + String(v) + '</td></tr>'
+    ).join('');
+  }
+  document.getElementById('confirm-overlay')?.classList.remove('hidden');
+}
+
+async function confirmOpenInViewer() {
+  closeConfirm();
   if (!generatedCode) { setStatus(tr('generateFirst'), 'err'); return; }
   const p = collectParams();
   const safe = (p.project_name || 'test').replace(/[<>:"/\\|?*]/g, '_');
@@ -3839,7 +4121,12 @@ document.addEventListener('keydown', (e) => {
 
 document.getElementById('app-version') && (document.getElementById('app-version').textContent = 'v' + APP_VERSION);
 if (document.title) document.title = 'Utility-G-code Generator v' + APP_VERSION;
-loadSettings().finally(() => { applyLanguage(); generate(); });
+loadSettings().finally(() => {
+  applyLanguage();
+  if (str('operation') === '7') syncMode7SpeedsFromSource();
+  else setSpeedFieldsEditable(true);
+  generate();
+});
 function cssVar(name, fallback) {
   const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
   return v || fallback;
@@ -3871,6 +4158,18 @@ function previewTheme() {
 }
 
 </script>
+<div id="confirm-overlay" class="help-overlay hidden" role="dialog" aria-modal="true">
+  <div class="confirm-dialog">
+    <div class="confirm-header" id="confirm-title">Confirmer</div>
+    <div class="confirm-body">
+      <table class="confirm-table" id="confirm-table"></table>
+    </div>
+    <div class="confirm-actions">
+      <button type="button" class="confirm-btn cancel" id="confirm-cancel">Annuler</button>
+      <button type="button" class="confirm-btn ok" id="confirm-ok">Confirmer</button>
+    </div>
+  </div>
+</div>
 <div id="help-overlay" class="help-overlay hidden" role="dialog" aria-modal="true">
   <div class="help-dialog">
     <div class="help-header">
